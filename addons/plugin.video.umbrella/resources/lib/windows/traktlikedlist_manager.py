@@ -56,6 +56,7 @@ class TraktLikedListManagerXML(BaseDialog):
 					self.selected_items = None
 					self.close()
 				elif focus_id == 2053: # Select All Button
+					self.selected_items = []
 					for item in self.item_list:
 						item.setProperty('umbrella.isSelected', 'true')
 						self.selected_items.append({'list_owner': item.getProperty('umbrella.list_owner'), 'list_name': item.getProperty('umbrella.list_name'), 'trakt_id': item.getProperty('umbrella.trakt_id')})

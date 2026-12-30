@@ -21,7 +21,9 @@ DEBUGPREFIX = '[ plugin.video.umbrella: %s ]'
 LOGPATH = transPath('special://logpath/')
 
 # Logs are uploaded publicly for support, so credentials must never reach them.
-_SECRET = re.compile(r'''(?i)((?:token|api_?key|client_secret|password|pwd)(?:["']?\s*[=:]\s*["']?|%3D)|Authorization["']?\s*[=:]\s*["']?(?:Basic|Bearer)(?:\s|%20|\+))[^&\s"'<>,;|)\\]+''')
+# Plugin urls carry other urls, so separators can be percent-encoded once or more ("%3D", "%253D").
+_SEP = r'''(?:["']|%(?:25)*2[27])?(?:\s|\+|%(?:25)*2[0B])*(?:[=:]|%(?:25)*3[DA])(?:\s|\+|%(?:25)*2[0B])*(?:["']|%(?:25)*2[27])?'''
+_SECRET = re.compile(r'''(?i)((?:token|api[_-]?key|client[_-]secret|password|pwd)%s|Authorization%s(?:Basic|Bearer)(?:\s|\+|%%(?:25)*2[0B])+)(?:(?!%%(?:25)*(?:26|2C|22|27|7C|7D))[^&\s"'<>,;|)}\\])+''' % (_SEP, _SEP))
 
 def redact(text):
 	return _SECRET.sub(r'\1[redacted]', text)

@@ -402,6 +402,9 @@ class Player(xbmc.Player):
 				series_rating = next(float(s.get('rating') or 0) for s in seasons_list if float(s.get('rating') or 0) > 0)
 				show_meta['rating'] = series_rating
 			except: pass
+			# Only the current season and what follows can hold the next episode.
+			try: season_nums = [i for i in sorted(season_nums) if i >= int(self.season)][:3]
+			except (TypeError, ValueError): pass # reported below
 			ep_data = [episodes.Episodes().get(self.meta.get('tvshowtitle'), self.meta.get('year'), self.imdb, self.tmdb, self.tvdb, show_meta, season=i, create_directory=False) for i in season_nums]
 			items = [i for e in ep_data for i in e if isinstance(i, dict) and i.get('unaired') != 'true']
 			if self.debuglog: log_utils.log('addEpisodetoPlaylist: total aired episodes across all seasons: %s' % len(items), level=log_utils.LOGDEBUG)
@@ -568,7 +571,6 @@ class Player(xbmc.Player):
 			# do not add IMDBNUMBER as tmdb scraper puts their id in the key value
 			show_meta = control.jsonrpc('{"jsonrpc": "2.0", "method": "VideoLibrary.GetTVShows", "params": {"filter":{"or": [{"field": "year", "operator": "is", "value": "%s"}, {"field": "year", "operator": "is", "value": "%s"}, {"field": "year", "operator": "is", "value": "%s"}]}, "properties" : ["title", "originaltitle", "uniqueid", "mpaa", "year", "genre", "runtime", "thumbnail", "file"]}, "id": 1}' % (self.year, str(int(self.year)+1), str(int(self.year)-1)))
 			show_meta = jsloads(show_meta)['result']['tvshows']
-			show_meta = [i for i in show_meta if i['uniqueid']['imdb'] == self.imdb]
 			show_meta = [i for i in show_meta if (i.get('uniqueid', []).get('imdb', '') == self.imdb) or (i.get('uniqueid', []).get('unknown', '') == self.imdb)] # scraper now using "unknown"
 			if show_meta: show_meta = show_meta[0]
 			else: raise Exception()
@@ -1786,11 +1788,11 @@ class Subtitles:
 			def download_opensubs(downloadURL, downloadFileName):
 				log_utils.log('downloading srt file from opensubs.', level=log_utils.LOGDEBUG)
 				reqqqq = Request(downloadURL, headers={'User-Agent' : "Magic Browser"})
-				http_response = urlopen(reqqqq)
+				http_response = urlopen(reqqqq, timeout=20)
 				response = http_response.read()
 				response = response.decode('utf-8')
 				srtFile = os.path.join(download_path, downloadFileName+'.srt')
-				file = open(srtFile, 'w')
+				file = open(srtFile, 'w', encoding='utf-8')
 				file.write(response)
 				file.close()
 			from resources.lib.modules import tools
@@ -1821,8 +1823,8 @@ class Subtitles:
 				subtitles = subtitles[0]
 			xbmc.sleep(1000)
 			tempFileName = control.joinPath(download_path,'TemporarySubs.%s.srt' % lang)
-			f = open(subtitles,"r")
-			f1 = open(tempFileName,"w")
+			f = open(subtitles, "r", encoding="utf-8", errors="replace")
+			f1 = open(tempFileName, "w", encoding="utf-8")
 			for line in f.readlines():
 				f1.write(line)
 			f.close()
@@ -1920,7 +1922,7 @@ class Subtitles:
 				matches.sort(key = lambda i: i['score'], reverse = True)
 
 				filter = matches
-				if not filter: return None
+				if not filter: return 'default' # None would repeat the search every second
 				
 				try: lang = xbmc.convertLanguage(getSetting('subtitles.lang.1'), xbmc.ISO_639_1)
 				except: lang = getSetting('subtitles.lang.1')
@@ -1941,12 +1943,12 @@ class Subtitles:
 				def download_opensubs(downloadURL, downloadFileName):
 					log_utils.log('downloading srt file from opensubs.', level=log_utils.LOGDEBUG)
 					reqqqq = Request(downloadURL, headers={'User-Agent' : "Magic Browser"})
-					http_response = urlopen(reqqqq)
+					http_response = urlopen(reqqqq, timeout=20)
 					response = http_response.read()
 					response = response.decode('utf-8')
 					log_utils.log('built http_response opensubs.', level=log_utils.LOGDEBUG)
 					srtFile = os.path.join(download_path, downloadFileName+'.srt')
-					file = open(srtFile, 'w')
+					file = open(srtFile, 'w', encoding='utf-8')
 					log_utils.log('opened file %s' % srtFile, level=log_utils.LOGDEBUG)
 					file.write(response)
 					log_utils.log('wrote to file.', level=log_utils.LOGDEBUG)
@@ -1976,8 +1978,8 @@ class Subtitles:
 					subtitles = subtitles[0]
 				xbmc.sleep(1000)
 				tempFileName = control.joinPath(download_path,'TemporarySubs2.%s.srt' % lang)
-				f = open(subtitles,"r")
-				f1 = open(tempFileName,"a")
+				f = open(subtitles, "r", encoding="utf-8", errors="replace")
+				f1 = open(tempFileName, "a", encoding="utf-8")
 				for line in f.readlines():
 					f1.write(line)
 				f.close()

@@ -85,7 +85,7 @@ class iconPackHandler:
 	def download_skin_pack(self, skinpack, url, imageurl):
 		def download_and_unzip(url):
 			try:
-				http_response = urlopen(url)
+				http_response = urlopen(url, timeout=30)
 				control.notification(title='Downloading', message='Downloading icon package.', icon=imageurl, time=3000)
 				zipfile = ZipFile(BytesIO(http_response.read()))
 				dest = control.userIconFolders()
@@ -93,6 +93,7 @@ class iconPackHandler:
 					xbmcvfs.mkdirs(dest)
 				zipfile.extractall(path=dest)
 			except:
+				control.hide()
 				return control.notification(title='Download Issue', message='There was an issue downloading skin package.', icon=imageurl, time=3000)
 			control.hide()
 			if not control.yesnoDialog(getLS(40386), '', ''): return self.show_skin_packs()

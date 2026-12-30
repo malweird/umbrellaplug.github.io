@@ -19,4 +19,4 @@ if __name__ == '__main__':
 	year = info.getYear()
 
 	#trailer.Trailer().play_select(type, name, year, windowedtrailer=0)
-	xbmc.executebuiltin('RunPlugin(plugin://plugin.video.umbrella/?action=play_Trailer_Select&type=%s&name=%s&year=%s&windowedtrailer=0,return)' % (type, name, year))
+	xbmc.executebuiltin('RunPlugin(plugin://plugin.video.umbrella/?action=play_Trailer_Select&type=%s&name=%s&year=%s&windowedtrailer=0,return)' % (type, quote_plus(name), year))

@@ -57,6 +57,7 @@ class TraktMovieProgressManagerXML(BaseDialog):
 					self.selected_items = None
 					self.close()
 				elif focus_id == 2053: # Select All Button
+					self.selected_items = []
 					for item in self.item_list:
 						item.setProperty('umbrella.isSelected', 'true')
 						self.selected_items.append(item.getProperty('umbrella.imdb'))

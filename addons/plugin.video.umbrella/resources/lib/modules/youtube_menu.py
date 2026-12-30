@@ -20,7 +20,7 @@ class youtube_menu(object):
 		try:
 			req = Request(menuFile)
 			req.add_header('User-Agent', self.agent)
-			response = urlopen(req)
+			response = urlopen(req, timeout=20)
 			link = response.read().decode('utf-8')
 			response.close()
 			return link

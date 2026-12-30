@@ -49,9 +49,9 @@ class TraktEpisodeProgressManagerXML(BaseDialog):
 					imdb = chosen_listitem.getProperty('umbrella.imdb')
 					if chosen_listitem.getProperty('umbrella.isSelected') == 'true':
 						chosen_listitem.setProperty('umbrella.isSelected', '')
-						if imdb in str(self.selected_items):
-							pos = next((index for (index, d) in enumerate(self.selected_items) if d["imdb"] == imdb), None)
-							self.selected_items.pop(pos)
+						season = chosen_listitem.getProperty('umbrella.season')
+						episode = chosen_listitem.getProperty('umbrella.episode')
+						self.selected_items = [d for d in self.selected_items if not (d['imdb'] == imdb and d['season'] == season and d['episode'] == episode)]
 					else:
 						chosen_listitem.setProperty('umbrella.isSelected', 'true')
 						imdb = chosen_listitem.getProperty('umbrella.imdb')
@@ -65,6 +65,7 @@ class TraktEpisodeProgressManagerXML(BaseDialog):
 					self.selected_items = None
 					self.close()
 				elif focus_id == 2063: # Select All Button
+					self.selected_items = []
 					for item in self.item_list:
 						item.setProperty('umbrella.isSelected', 'true')
 						self.selected_items.append({'imdb': item.getProperty('umbrella.imdb'), 'tvdb': item.getProperty('umbrella.tvdb'),

@@ -8,6 +8,9 @@ from resources.lib.modules import control
 
 
 def router(argv2):
+	import sys
+	playcount_module = sys.modules.get('resources.lib.modules.playcount')
+	if playcount_module: playcount_module.refresh_service_flags() # still loaded from an earlier call
 	try:
 		params = dict(parse_qsl(argv2.replace('?', '')))
 	except:
@@ -1356,6 +1359,7 @@ def router(argv2):
 					report_failure(name, 'Unable to resolve the download link. Check the provider account and try another source.')
 		elif action == 'downloadPack':
 			caller = params.get('caller')
+			image = params.get('image')
 			if caller == 'sources':
 				control.busy()
 				try:
@@ -1962,7 +1966,7 @@ def router(argv2):
 			library.libepisodes().update()
 			library.libmovies().list_update()
 			library.libtvshows().list_update()
-			while True:
+			while not control.monitor.abortRequested():
 				if control.condVisibility('Library.IsScanningVideo'):
 					control.sleep(3000)
 					continue

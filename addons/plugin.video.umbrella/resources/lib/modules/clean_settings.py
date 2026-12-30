@@ -6,6 +6,7 @@
 #import xml.etree.ElementTree as ET
 from resources.lib.modules import control
 from xml.dom.minidom import parse as mdParse
+from xml.sax.saxutils import escape, quoteattr
 
 def clean_settings():
 	control.migrate_service_settings()
@@ -13,10 +14,9 @@ def clean_settings():
 		content = '<settings version="2">'
 		for item in dict_object:
 			if item['id'] in active_settings:
-				if 'default' in item and 'value' in item: content += '\n    <setting id="%s" default="%s">%s</setting>' % (item['id'], item['default'], item['value'])
-				elif 'default' in item: content += '\n    <setting id="%s" default="%s"></setting>' % (item['id'], item['default'])
-				elif 'value' in item: content += '\n    <setting id="%s">%s</setting>' % (item['id'], item['value'])
-				else: content += '\n    <setting id="%s"></setting>'
+				# minidom returns decoded text, it must be escaped again or a '&' in a password or path corrupts the file
+				default = ' default=%s' % quoteattr(item['default']) if 'default' in item else ''
+				content += '\n    <setting id=%s%s>%s</setting>' % (quoteattr(item['id']), default, escape(item.get('value', '')))
 			else: removed_settings.append(item)
 		content += '\n</settings>'
 		return content

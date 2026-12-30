@@ -89,6 +89,7 @@ class SettingsMonitor(control.monitor_class):
 
 		try:
 			window.clearProperty('umbrella_settings') # Kodi callback when the addon settings are changed
+			control.make_settings_dict() # everything below reads the settings
 		except Exception:
 			control.log('[ plugin.video.umbrella ]  Exception clearing settings property...', LOGDEBUG)
 
@@ -208,7 +209,7 @@ class AddonCheckUpdate:
 						continue
 				return False
 			if check_version_numbers(local_version, repo_version):
-				while control.condVisibility('Library.IsScanningVideo'):
+				while control.condVisibility('Library.IsScanningVideo') and not control.monitor.abortRequested():
 					control.sleep(10000)
 				control.log('[ plugin.video.umbrella ]  A newer version is available. Installed Version: v%s, Repo Version: v%s' % (local_version, repo_version), LOGINFO)
 				control.notification(message=control.lang(35523) % repo_version)

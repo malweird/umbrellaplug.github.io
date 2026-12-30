@@ -27,7 +27,7 @@ def news():
 def open_news_url(url):
 	req = Request(url)
 	req.add_header('User-Agent', 'klopp')
-	response = urlopen(req)
+	response = urlopen(req, timeout=20)
 	link = response.read()
 	response.close()
 	return link
