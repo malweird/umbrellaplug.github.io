@@ -210,7 +210,6 @@ class FanartTv:
 		if not imdb:
 			return None
 
-		art = self.get_request(base_url % ('movies', imdb))
 		art = self.all_artwork_movie(imdb=imdb)
 		if art is None or art == '404:NOT FOUND':
 			return None

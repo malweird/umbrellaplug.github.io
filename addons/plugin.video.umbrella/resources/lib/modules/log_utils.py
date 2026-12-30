@@ -21,12 +21,20 @@ DEBUGPREFIX = '[ plugin.video.umbrella: %s ]'
 LOGPATH = transPath('special://logpath/')
 
 # Logs are uploaded publicly for support, so credentials must never reach them.
-# Plugin urls carry other urls, so separators can be percent-encoded once or more ("%3D", "%253D").
-_SEP = r'''(?:["']|%(?:25)*2[27])?(?:\s|\+|%(?:25)*2[0B])*(?:[=:]|%(?:25)*3[DA])(?:\s|\+|%(?:25)*2[0B])*(?:["']|%(?:25)*2[27])?'''
-_SECRET = re.compile(r'''(?i)((?:token|api[_-]?key|client[_-]secret|password|pwd)%s|Authorization%s(?:Basic|Bearer)(?:\s|\+|%%(?:25)*2[0B])+)(?:(?!%%(?:25)*(?:26|2C|22|27|7C|7D))[^&\s"'<>,;|)}\\])+''' % (_SEP, _SEP))
+# When in doubt this hides too much rather than leaving the end of a secret behind.
+_KEY = r'(?:token|api[_-]?key|client[_-]secret|password|pwd|authorization)'
+_SPACE = r'(?:\s|\+|%(?:25)*2[0B])'
+_SCHEME = r'(?:(?:Basic|Bearer)' + _SPACE + '+)?'
+_SECRET = re.compile(
+	# key=value and "key": "value"; percent-encoded characters belong to the value
+	r'(?i)(' + _KEY + r'(?:\\*["\'])?\s*[=:]\s*)'
+	r'(?:\\*"(?:\\.|[^"\\])*|\\*\'(?:\\.|[^\'\\])*|' + _SCHEME + r'[^&\s"\'<>|]+)'
+	# The same inside another url ("%3D", "%253D"); only a delimiter encoded as often as the separator ends the value
+	r'|(' + _KEY + r'(?:%(?:25)*2[27])?' + _SPACE + r'*%(?P<level>(?:25)*)3[DA]' + _SPACE + r'*)'
+	r'(?:%(?P=level)(?P<quote>2[27])(?:%(?P=level)5C%(?P=level)[0-9A-F]{2}|(?!%(?P=level)(?P=quote))[^&\s])*|' + _SCHEME + r'(?:(?!%(?P=level)(?:26|7C))[^&\s"\'<>|])+)', re.DOTALL)
 
 def redact(text):
-	return _SECRET.sub(r'\1[redacted]', text)
+	return _SECRET.sub(lambda m: (m.group(1) or m.group(2)) + '[redacted]', text)
 
 
 def log(msg, caller=None, level=LOGINFO):

@@ -1791,7 +1791,8 @@ class Subtitles:
 				http_response = urlopen(reqqqq, timeout=20)
 				response = http_response.read()
 				response = response.decode('utf-8')
-				srtFile = os.path.join(download_path, downloadFileName+'.srt')
+				from resources.lib.modules.downloader import clean_filename
+				srtFile = os.path.join(download_path, (clean_filename(downloadFileName) or 'subtitle')+'.srt') # the name comes from the server
 				file = open(srtFile, 'w', encoding='utf-8')
 				file.write(response)
 				file.close()
@@ -1947,7 +1948,8 @@ class Subtitles:
 					response = http_response.read()
 					response = response.decode('utf-8')
 					log_utils.log('built http_response opensubs.', level=log_utils.LOGDEBUG)
-					srtFile = os.path.join(download_path, downloadFileName+'.srt')
+					from resources.lib.modules.downloader import clean_filename
+					srtFile = os.path.join(download_path, (clean_filename(downloadFileName) or 'subtitle')+'.srt') # the name comes from the server
 					file = open(srtFile, 'w', encoding='utf-8')
 					log_utils.log('opened file %s' % srtFile, level=log_utils.LOGDEBUG)
 					file.write(response)

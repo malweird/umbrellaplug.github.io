@@ -42,12 +42,14 @@ def getProgress(content):
 		dbcur.close() ; dbcon.close()
 	return items
 
+def _title_id(meta):
+	return str(meta.get('imdb') or meta.get('tmdb') or meta.get('tvdb') or '')
+
 def addFavourite(meta, content):
 	try:
 		item = dict()
 		meta = jsloads(meta)
-		try: id = meta['imdb']
-		except: id = meta['tvdb']
+		id = _title_id(meta)
 
 		if 'title' in meta: title = item['title'] = meta['title']
 		if 'tvshowtitle' in meta: title = item['title'] = meta['tvshowtitle']
@@ -65,7 +67,7 @@ def addFavourite(meta, content):
 		dbcon = database.connect(favouritesFile)
 		dbcur = dbcon.cursor()
 		dbcur.execute('''CREATE TABLE IF NOT EXISTS %s (id TEXT, items TEXT, UNIQUE(id));''' % content)
-		dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, id))
+		dbcur.execute('''DELETE FROM %s WHERE id=?''' % content, (id,))
 		dbcur.execute('''INSERT INTO %s Values (?, ?)''' % content, (id, repr(item)))
 		dbcur.connection.commit()
 		if refreshWidget: control.trigger_widget_refresh()
@@ -99,14 +101,14 @@ def addEpisodes(meta, content):
 		if 'season' in meta: 
 			item['season'] = meta['season']
 			season = meta['season']
-		id = str(imdb)+str(season)+str(episode)
+		id = '%s_%s_%s' % (imdb, season, episode) # without separators S1E11 and S11E1 are the same id
 		if 'premiered' in meta: item['premiered'] = meta['premiered']
 		if 'original_year' in meta: item['original_year'] = meta['original_year']
 		control.makeFile(dataPath)
 		dbcon = database.connect(favouritesFile)
 		dbcur = dbcon.cursor()
 		dbcur.execute('''CREATE TABLE IF NOT EXISTS %s (id TEXT, season TEXT, episode TEXT, items TEXT, imdb TEXT, UNIQUE(id));''' % content)
-		dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, id))
+		dbcur.execute('''DELETE FROM episode WHERE imdb=? AND season=? AND episode=?''', (str(imdb), str(season), str(episode)))
 		dbcur.execute('''INSERT INTO %s Values (?, ?, ?, ?, ?)''' % content, (id,str(season), str(episode), repr(item), str(imdb)))
 		dbcur.connection.commit()
 		if refreshWidget: control.trigger_widget_refresh()
@@ -126,13 +128,10 @@ def deleteFavourite(meta, content):
 		#dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, meta['imdb']))
 		#dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, meta['tvdb']))
 		#dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, meta['tmdb']))
-		if content == 'movies':
-			dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, meta['imdb']))
-		elif content =='tvshows':
-			dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, meta['imdb']))
+		if content in ('movies', 'tvshows'):
+			dbcur.execute('''DELETE FROM %s WHERE id=?''' % content, (_title_id(meta),))
 		elif content =='episode':
-			id = meta['imdb']+str(meta['season'])+str(meta['episode'])
-			dbcur.execute('''DELETE FROM %s WHERE id = "%s"''' % (content, id))
+			dbcur.execute('''DELETE FROM episode WHERE imdb=? AND season=? AND episode=?''', (str(meta.get('imdb') or meta.get('tvdb') or ''), str(meta['season']), str(meta['episode'])))
 		dbcur.connection.commit()
 		if refreshWidget: control.trigger_widget_refresh()
 		if refreshContainer: control.refresh()

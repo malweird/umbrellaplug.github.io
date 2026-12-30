@@ -88,7 +88,6 @@ class TVshows(TVMaze):
 			items = items[:list_count]
 			sortList = items
 		except:
-			from resources.lib.modules import log_utils
 			log_utils.error()
 			return
 
@@ -119,7 +118,7 @@ class TVshows(TVMaze):
 				if values['genre'] == []: values['genre'] = 'NA'
 				values['duration'] = int(item.get('runtime', '')) * 60 if item.get('runtime') else ''
 				values['rating'] = str(item.get('rating').get('average', '')) if item.get('rating').get('average') else ''
-				values['plot'] = client.cleanHTML(item['summary'])
+				values['plot'] = client.cleanHTML(item.get('summary') or '')
 				values['status'] = item.get('status', '')
 				values['castandart'] = []
 				for person in item['_embedded']['cast']:

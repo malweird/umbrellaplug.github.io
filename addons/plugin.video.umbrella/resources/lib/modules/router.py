@@ -73,7 +73,7 @@ def router(argv2):
 		navigator.Navigator(lightweight=True).customFolderManager()
 	elif action == 'customFolderEditor':
 		from resources.lib.menus import navigator
-		navigator.Navigator(lightweight=True).mainMenuEditor(params.get('folder_id', ''))
+		navigator.Navigator(lightweight=True).mainMenuEditor(params.get('folder_id') or params.get('menu_name', ''))
 	####################################################
 	#---MOVIES
 	####################################################

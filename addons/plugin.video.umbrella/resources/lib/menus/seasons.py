@@ -51,18 +51,20 @@ class Seasons:
 	def get(self, tvshowtitle, year, imdb, tmdb, tvdb, art, idx=True, create_directory=True): # may need to add a cache duration over-ride param to pass
 		self.list = []
 		if idx:
-			self.list = cache.get(self.tmdb_list, 720, tvshowtitle, imdb, tmdb, tvdb, art)
+			# Cached with specials, so that changing the setting takes effect at once.
+			self.list = cache.get(self.tmdb_list, 720, tvshowtitle, imdb, tmdb, tvdb, art, True)
 			if self.list:
 				if not self.list[0]['status'].lower() in ('ended', 'canceled'):
-					self.list = cache.get(self.tmdb_list, self.tmdblist_hours, tvshowtitle, imdb, tmdb, tvdb, art)
+					self.list = cache.get(self.tmdb_list, self.tmdblist_hours, tvshowtitle, imdb, tmdb, tvdb, art, True)
 			if self.list is None: self.list = []
+			if not self.showspecials: self.list = [i for i in self.list if str(i.get('season')) != '0']
 			if create_directory: self.seasonDirectory(self.list)
 			return self.list
 		else:
 			self.list = self.tmdb_list(tvshowtitle, imdb, tmdb, tvdb, art)
 			return self.list
 
-	def tmdb_list(self, tvshowtitle, imdb, tmdb, tvdb, art):
+	def tmdb_list(self, tvshowtitle, imdb, tmdb, tvdb, art, specials=False):
 #### -- Missing id's lookup -- ####
 		trakt_ids = None
 		if (not tmdb or not tvdb) and imdb: trakt_ids = trakt.IdLookup('imdb', imdb, 'show')
@@ -89,7 +91,7 @@ class Seasons:
 		if art: art = jsloads(art) # prob better off leaving this as it's own dict so seasonDirectory list builder can just pull that out and pass to .setArt()
 		for item in showSeasons['seasons']: # seasons not parsed in tmdb module so ['seasons'] here is direct json response
 			try:
-				if not self.showspecials and item['season_number'] == 0: continue
+				if not (specials or self.showspecials) and item['season_number'] == 0: continue
 				values = {}
 				values.update(showSeasons)
 				values['mediatype'] = 'season'
@@ -182,6 +184,8 @@ class Seasons:
 			imdb, tmdb, tvdb = items[0]['imdb'], items[0]['tmdb'], items[0]['tvdb']
 			try: indicators = getSeasonIndicators(imdb, tvdb, tmdb=tmdb, tmdb_total_aired=items[0].get('total_aired_episodes'))
 			except: indicators = None
+		first = items[0] if items else {} # every row is a season of the same show
+		season_counts = getSeasonCount(first.get('imdb', ''), first.get('tvdb', ''), tmdb=first.get('tmdb', '')) or {}
 		for i in items:
 			try:
 				if not self.showunaired and i.get('unaired', '') == 'true': continue
@@ -249,13 +253,13 @@ class Seasons:
 					if self.mdblist_authed:
 						cm.append((mdblistManagerMenu, 'RunPlugin(%s?action=tools_mdbWatchlist&name=%s&imdb=%s&tvdb=%s&tmdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, tmdb, season, watched)))
 					if self.customCredentials:
-						cm.append((customManagerMenu, 'RunPlugin(%s?action=tools_customManager&name=%s&imdb=%s&tvdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, season, watched)))
+						cm.append((customManagerMenu, 'RunPlugin(%s?action=tools_customManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, tmdb, season, watched)))
 					if self.floppyCredentials:
-						cm.append((floppyManagerMenu, 'RunPlugin(%s?action=tools_floppyManager&name=%s&imdb=%s&tvdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, season, watched)))
+						cm.append((floppyManagerMenu, 'RunPlugin(%s?action=tools_floppyManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, tmdb, season, watched)))
 					if self.scrobCredentials:
-						cm.append((scrobManagerMenu, 'RunPlugin(%s?action=tools_scrobManager&name=%s&imdb=%s&tvdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, season, watched)))
+						cm.append((scrobManagerMenu, 'RunPlugin(%s?action=tools_scrobManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, tmdb, season, watched)))
 					if self.punchplayCredentials:
-						cm.append((punchplayManagerMenu, 'RunPlugin(%s?action=tools_punchplayManager&name=%s&imdb=%s&tvdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, season, watched)))
+						cm.append((punchplayManagerMenu, 'RunPlugin(%s?action=tools_punchplayManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&season=%s&watched=%s)' % (sysaddon, systitle, imdb, tvdb, tmdb, season, watched)))
 					if watched:
 						meta.update({'playcount': 1, 'overlay': 5})
 						cm.append((unwatchedMenu, 'RunPlugin(%s?action=playcount_TVShow&name=%s&imdb=%s&tmdb=%s&tvdb=%s&season=%s&query=4)' % (sysaddon, systitle, imdb, tmdb, tvdb, season)))
@@ -276,7 +280,7 @@ class Seasons:
 				if 'castandart' in i: meta.update({"cast": ['castandart']}) #changed for kodi20 setinfo method
 				item.setArt(art)
 				try:
-					count = getSeasonCount(imdb, tvdb, season, tmdb=tmdb)
+					count = season_counts.get(int(season))
 					if count:
 						item.setProperties({'WatchedEpisodes': str(count['watched']), 'UnWatchedEpisodes': str(count['unwatched'])})
 						item.setProperties({'TotalSeasons': str(meta.get('total_seasons', '')), 'TotalEpisodes': str(count['total'])})

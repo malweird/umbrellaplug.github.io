@@ -92,7 +92,7 @@ class Navigator:
 			if item['item_id'] == 'searchCombined' and not label:
 				label = 'Search Movies & TV Shows...'
 			icon_file = item['icon'] if self.iconLogos else item['poster']
-			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] else item['action']
+			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] and item['is_action'] else item['action']
 			self.addDirectoryItem(label, action, icon_file, icon_file,
 				isFolder=bool(item['is_folder']), isAction=bool(item['is_action']),
 				multi_context=[('Edit Main Menu', 'mainMenuEditor&menu_name=root')])
@@ -161,7 +161,7 @@ class Navigator:
 				if custom_name != 'Custom':
 					label = label.replace('Custom', custom_name)
 			icon_file = item['icon'] if self.iconLogos else item['poster']
-			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] else item['action']
+			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] and item['is_action'] else item['action']
 			contexts = [(editor_label, '%s&menu_name=%s' % (editor_action, menu_name))]
 			if menu_name in ('mymovies_punchplay', 'mytvshows_punchplay') and getSetting('library.service.update') == 'true':
 				category = item['action'].split('category=')[-1]

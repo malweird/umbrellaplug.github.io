@@ -440,9 +440,9 @@ class Collections:
 			lst = []
 			delete_option = False
 			for (id, term) in sorted(dbcur.fetchall(), key=lambda k: re.sub(r'(^the |^a |^an )', '', k[1].lower()), reverse=False):
-				if term not in str(lst):
+				if term not in lst:
 					delete_option = True
-					navigator.Navigator().addDirectoryItem(term, 'collections_Searchterm&name=%s' % term, 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='collections')
+					navigator.Navigator().addDirectoryItem(term, 'collections_Searchterm&name=%s' % quote_plus(term), 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='collections')
 					lst += [(term)]
 		except:
 			from resources.lib.modules import log_utils
@@ -593,7 +593,7 @@ class Collections:
 			if not tmdb and not imdb:
 				try:
 					results = trakt.SearchMovie(title=quote_plus(self.list[i]['title']), year=self.list[i]['year'], fields='title', full=False) # "trakt.SearchMovie()" caches item
-					if results[0]['movie']['title'] != self.list[i]['title'] or results[0]['movie']['year'] != self.list[i]['year']: return
+					if results[0]['movie']['title'] != self.list[i]['title'] or str(results[0]['movie']['year']) != str(self.list[i]['year']): return
 					ids = results[0].get('movie', {}).get('ids', {})
 					if not tmdb: tmdb = str(ids.get('tmdb', '')) if ids.get('tmdb') else ''
 					if not imdb: imdb = str(ids.get('imdb', '')) if ids.get('imdb') else ''
@@ -656,6 +656,7 @@ class Collections:
 		traktManagerMenu, addToLibrary = '[COLOR %s]Trakt Manager[/COLOR]' % self.highlight_color, getLS(32551)
 		nextMenu, clearSourcesMenu = getLS(32053), getLS(32611)
 		rescrapeMenu, rescrapeAllMenu, findSimilarMenu = getLS(32185), getLS(32193), getLS(32184)
+		bookmarks = Bookmarks()
 		for i in items:
 			try:
 				imdb, tmdb, title, year = i.get('imdb', ''), i.get('tmdb', ''), i['title'], i.get('year', '')
@@ -738,7 +739,7 @@ class Collections:
 					if self.hide_watched_in_widget:
 						if str(meta.get('playcount', 0)) == '1':
 							continue
-				resumetime = Bookmarks().get(name=label, imdb=imdb, tmdb=tmdb, year=str(year), runtime=runtime, ck=True)
+				resumetime = bookmarks.get(name=label, imdb=imdb, tmdb=tmdb, year=str(year), runtime=runtime, ck=True)
 				# item.setProperty('TotalTime', str(meta['duration'])) # Adding this property causes the Kodi bookmark CM items to be added
 				#item.setProperty('ResumeTime', str(resumetime))
 				try:

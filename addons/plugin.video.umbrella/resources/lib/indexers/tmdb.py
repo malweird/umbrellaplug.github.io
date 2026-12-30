@@ -58,7 +58,7 @@ class TMDb:
 		self.lang = apiLanguage()['tmdb']
 		self.mpa_country = mpaCountry()
 		self.enable_fanarttv = getSetting('enable.fanarttv') == 'true'
-		self.tmdbcollection_hours = getSetting('cache.tmdbcollection') == 'true'
+		self.tmdbcollection_hours = int(getSetting('cache.tmdbcollection') or 96)
 
 	def get_v4_request(self, url):
 		"""Make a TMDB v4 API request using the stored user access token as Bearer auth."""
@@ -176,12 +176,13 @@ class Movies(TMDb):
 		self.user = str(self.API_key)
 		self.tmdblist_hours = int(getSetting('cache.tmdblist'))
 
-	def tmdb_list(self, url):
+	def tmdb_list(self, url, hours=None):
 		try:
-			result = cache.get(self.get_request, self.tmdblist_hours, url % self.API_key)
+			# not '%': the query part is percent-encoded
+			result = cache.get(self.get_request, self.tmdblist_hours if hours is None else hours, url.replace('%s', self.API_key, 1))
 			if result is None: return
 			if '404:NOT FOUND' in result: return result
-			if 'person' in url:
+			if '/person/' in url:
 				items = result['cast']
 			else:
 				items = result['results']
@@ -192,7 +193,7 @@ class Movies(TMDb):
 			total = int(result['total_pages'])
 			if page >= total: raise Exception()
 			if 'page=' not in url: raise Exception()
-			next = '%s&page=%s' % (url.split('&page=', 1)[0], page+1)
+			next = re.sub(r'([?&]page=)\d+', lambda m: m.group(1) + str(page + 1), url, count=1) # keep the filters behind the page number
 		except: next = ''
 		for item in items:
 			try:
@@ -203,7 +204,7 @@ class Movies(TMDb):
 				values['imdb'] = ''
 				values['tvdb'] = ''
 				values['metacache'] = False
-				if 'recommendations' in url or 'similar' in url:
+				if '/recommendations' in url or '/similar' in url:
 					if int(item.get('vote_count')) < 50:
 						continue
 					else:
@@ -250,8 +251,8 @@ class Movies(TMDb):
 			metacache.insert(self.meta)
 		sorted_list = []
 		self.list = [i for i in self.list if i.get('tmdb')]
-		for i in sortList:
-			sorted_list += [item for item in self.list if item['tmdb'] == i] # resort to match TMDb list because threading will lose order.
+		by_id = {item['tmdb']: item for item in self.list}
+		sorted_list = [by_id[i] for i in dict.fromkeys(sortList) if i in by_id] # resort to match TMDb list because threading will lose order.
 		return sorted_list
 
 	def tmdb_collections_list(self, url):
@@ -261,11 +262,11 @@ class Movies(TMDb):
 				result = self.get_v4_request(url)
 			else:
 				fetch_url = url % self.API_key if '%s' in url else url
-				result = cache.get(self.get_request, self.tmdbcollection_hours, fetch_url)
+				result = cache.get(self.get_request, self.tmdbcollection_hours if '/collection/' in fetch_url else 0, fetch_url)
 			if result is None: return
 			if isinstance(result, str) and '404:NOT FOUND' in result: return result
 			if '/collection/' in url: items = result['parts']
-			elif '/3/' in url: items = result['items']
+			elif '/3/' in url: items = result.get('items', result.get('results', []))
 			else: items = result.get('results', result.get('items', []))
 		except: return
 		self.list = []
@@ -551,7 +552,7 @@ class Movies(TMDb):
 		if not url: return
 		try:
 			result = None
-			find_url = url % self.API_key
+			find_url = url.replace('%s', self.API_key, 1)
 			result = self.get_request(find_url)
 			if result is None: return
 			if '404:NOT FOUND' in result: return result
@@ -597,7 +598,7 @@ class Movies(TMDb):
 
 		for index, item in enumerate(tmdbart_items, start=1):
 			filepath = item.get('file_path')
-			itemurl = '%s%s' % (self.profile_path, filepath) if filepath else ''
+			itemurl = '%s%s' % (self.poster_path if artworkType == 'poster' else self.fanart_path, filepath) if filepath else ''
 			artworkList.append({'artworkType': artworkType, 'source': 'Tmdb %s' % index, 'url': itemurl})
 		
 		return artworkList
@@ -626,21 +627,14 @@ class TVshows(TMDb):
 		self.today_date = (self.date_time).strftime('%Y-%m-%d')
 		self.tmdblist_hours = int(getSetting('cache.tmdblist'))
 
-	def tmdb_list(self, url):
+	def tmdb_list(self, url, hours=None):
 		if not url: return
 		try:
-			if '%27' in url:
-				part1 = url.split('%s')[0]
-				part2 = self.API_key
-				part3 = url.split('%s')[1]
-				newurl = str(part1) + str(part2) + str(part3)
-			else:
-				newurl = url % self.API_key
-
-			result = cache.get(self.get_request, self.tmdblist_hours, newurl)
+			# not '%': the query part is percent-encoded
+			result = cache.get(self.get_request, self.tmdblist_hours if hours is None else hours, url.replace('%s', self.API_key, 1))
 			if result is None: return
 			if '404:NOT FOUND' in result: return result
-			if 'person' in url:
+			if '/person/' in url:
 				items = result['cast']
 			else:
 				items = result['results']
@@ -651,7 +645,7 @@ class TVshows(TMDb):
 			total = int(result['total_pages'])
 			if page >= total: raise Exception()
 			if 'page=' not in url: raise Exception()
-			next = '%s&page=%s' % (url.split('&page=', 1)[0], page+1)
+			next = re.sub(r'([?&]page=)\d+', lambda m: m.group(1) + str(page + 1), url, count=1) # keep the filters behind the page number
 		except: next = ''
 		for item in items:
 			try:
@@ -702,21 +696,23 @@ class TVshows(TMDb):
 			metacache.insert(self.meta)
 		sorted_list = []
 		self.list = [i for i in self.list if i.get('tmdb')]
-		for i in sortList:
-			sorted_list += [item for item in self.list if str(item['tmdb']) == str(i)]
+		by_id = {str(item['tmdb']): item for item in self.list}
+		sorted_list = [by_id[i] for i in dict.fromkeys(str(i) for i in sortList) if i in by_id]
 		return sorted_list
 
 	def tmdb_collections_list(self, url):
 		if not url: return
 		try:
 			if '/4/list/' in url or '/4/account/' in url:
+				fetch_url = url
 				result = self.get_v4_request(url)
 			else:
-				result = self.get_request(url)
+				fetch_url = url.replace('%s', self.API_key, 1)
+				result = self.get_request(fetch_url)
 			if result is None: return
 			if isinstance(result, str) and '404:NOT FOUND' in result: return result
 			if '/collection/' in url: items = result['parts']
-			elif '/3/' in url: items = result['items']
+			elif '/3/' in url: items = result.get('items', result.get('results', []))
 			else: items = result.get('results', result.get('items', []))
 		except: return
 		self.list = []
@@ -725,7 +721,7 @@ class TVshows(TMDb):
 			page = int(result['page'])
 			total = int(result['total_pages'])
 			if page >= total: raise Exception()
-			parsed = urlsplit(url)
+			parsed = urlsplit(fetch_url)
 			qs = [(k, v) for k, v in parse_qsl(parsed.query) if k != 'page']
 			qs.append(('page', str(page + 1)))
 			next = urlunsplit(parsed._replace(query=urlencode(qs)))
@@ -1342,7 +1338,7 @@ class TVshows(TMDb):
 		if not url: return
 		try:
 			result = None
-			find_url = url % self.API_key
+			find_url = url.replace('%s', self.API_key, 1)
 			result = self.get_request(find_url)
 			if result is None: return
 			if '404:NOT FOUND' in result: return result
@@ -1388,7 +1384,7 @@ class TVshows(TMDb):
 
 		for index, item in enumerate(tmdbart_items, start=1):
 			filepath = item.get('file_path')
-			itemurl = '%s%s' % (self.profile_path, filepath) if filepath else ''
+			itemurl = '%s%s' % (self.poster_path if artworkType == 'poster' else self.fanart_path, filepath) if filepath else ''
 			artworkList.append({'artworkType': artworkType, 'source': 'Tmdb %s' % index, 'url': itemurl})
 		
 		return artworkList
@@ -1422,7 +1418,7 @@ class TVshows(TMDb):
 			tmdbart_items = tmdbart.get('stills', [])
 			for index, item in enumerate(tmdbart_items, start=1):
 				filepath = item.get('file_path')
-				itemurl = '%s%s' % (self.profile_path, filepath) if filepath else ''
+				itemurl = '%s%s' % (self.still_path, filepath) if filepath else ''
 				artworkList.append({'artworkType': artworkType, 'source': 'Tmdb %s' % index, 'url': itemurl})
 		return artworkList
 
