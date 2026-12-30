@@ -70,9 +70,7 @@ class TMDb:
 			if not access_token:
 				return self.get_request(url)
 			headers = {'Authorization': 'Bearer %s' % access_token, 'Content-Type': 'application/json'}
-			try: response = session.get(url, headers=headers, timeout=20)
-			except requests.exceptions.SSLError:
-				response = session.get(url, headers=headers, verify=False)
+			response = session.get(url, headers=headers, timeout=20) # no verify=False retry: this carries the user's token
 			if response.status_code in (200, 201): return response.json()
 			return None
 		except:
@@ -84,7 +82,7 @@ class TMDb:
 		try:
 			try: response = session.get(url, timeout=20)
 			except requests.exceptions.SSLError:
-				response = session.get(url, verify=False)
+				response = session.get(url, verify=False, timeout=20)
 		except requests.exceptions.ConnectionError:
 			notification(message=32024)
 			from resources.lib.modules import log_utils
@@ -1446,7 +1444,7 @@ class Auth:
 						openSettings('8.2', 'plugin.video.umbrella')
 				return notification(message='TMDb Account info missing', icon='ERROR')
 			url = self.auth_base_link + '/token/new?api_key=%s' % self.API_key
-			result = requests.get(url).json()
+			result = requests.get(url, timeout=20).json()
 			token = result.get('request_token')
 			url2 = self.auth_base_link + '/token/validate_with_login?api_key=%s' % self.API_key
 			username = getSetting('tmdbusername')
@@ -1454,11 +1452,11 @@ class Auth:
 			post2 = {"username": "%s" % username,
 							"password": "%s" % password,
 							"request_token": "%s" % token}
-			result2 = requests.post(url2, data=post2).json()
+			result2 = requests.post(url2, data=post2, timeout=20).json()
 			url3 = self.auth_base_link + '/session/new?api_key=%s' % self.API_key
 			if result2.get('success') is True:
 				post3 = {"request_token": "%s" % token}
-				result3 = requests.post(url3, data=post3).json()
+				result3 = requests.post(url3, data=post3, timeout=20).json()
 				if result3.get('success') is True:
 					session_id = result3.get('session_id')
 					msg = '%s' % ('username =' + username + '[CR]password =' + password + '[CR]token = ' + token + '[CR]confirm?')
@@ -1485,7 +1483,7 @@ class Auth:
 			if getSetting('tmdb.sessionid') == '': return
 			url = self.auth_base_link + '/session?api_key=%s' % self.API_key
 			post = {"session_id": "%s" % getSetting('tmdb.sessionid')}
-			result = requests.delete(url, data=post).json()
+			result = requests.delete(url, data=post, timeout=20).json()
 			if result.get('success') is True:
 				setSetting('tmdb.sessionid', '')
 				notification(message='TMDb session_id successfully deleted')

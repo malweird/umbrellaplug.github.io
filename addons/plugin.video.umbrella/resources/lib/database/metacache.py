@@ -5,6 +5,7 @@
 
 from time import time
 from sqlite3 import dbapi2 as db
+from resources.lib.database.cache import encode_value, decode_value
 from resources.lib.modules.control import existsPath, dataPath, makeFile, metacacheFile
 from resources.lib.modules import trakt, simkl, customtrakt
 from resources.lib.modules.control import setting as getSetting
@@ -24,6 +25,7 @@ def fetch(items, lang='en', user=''):
 			try: dbcon.close()
 			except: pass
 			return items
+		_ensure_indexes(dbcur)
 		t2 = int(time())
 	except:
 		from resources.lib.modules import log_utils
@@ -48,7 +50,7 @@ def fetch(items, lang='en', user=''):
 			if match:
 				update = (abs(t2 - t1) / 3600) >= 720 # 30 days? for airing shows this is to much.
 				if update: continue
-				item = eval(match[5])
+				item = decode_value(match[5])
 
 				if item['mediatype'] == 'tvshow':
 					status = item['status'].lower()
@@ -129,7 +131,7 @@ def insert(meta):
 		for m in meta:
 			if "user" not in m: m["user"] = ''
 			if "lang" not in m: m["lang"] = 'en'
-			i = repr(m['item'])
+			i = encode_value(m['item'])
 			try: dbcur.execute('''INSERT OR REPLACE INTO meta Values (?, ?, ?, ?, ?, ?, ?)''', (m.get('imdb', ''), m.get('tmdb', ''), m.get('tvdb', ''), m['lang'], m['user'], i, t))
 			except: pass
 		dbcur.connection.commit()
@@ -161,6 +163,14 @@ def cache_clear_meta():
 		try: dbcon.close()
 		except: pass
 	return cleared
+
+def _ensure_indexes(dbcur):
+	# The UNIQUE index only helps when imdb is known. Without these a lookup by tmdb or tvdb
+	# alone reads every row, item text included.
+	try:
+		dbcur.execute('''CREATE INDEX IF NOT EXISTS meta_tmdb ON meta (tmdb)''')
+		dbcur.execute('''CREATE INDEX IF NOT EXISTS meta_tvdb ON meta (tvdb)''')
+	except: pass # locked or read-only: the lookup still works, only slower
 
 def get_connection():
 	if not existsPath(dataPath): makeFile(dataPath)

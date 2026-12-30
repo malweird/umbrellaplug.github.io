@@ -3,6 +3,7 @@
 	Umbrella Add-on
 """
 
+from ast import literal_eval
 from datetime import datetime, timedelta
 from json import loads as jsloads
 import re
@@ -1963,7 +1964,7 @@ class libepisodes:
 				return sysexit()
 			try:
 				fetch = dbcur.execute('''SELECT * FROM tvshows WHERE id=?''', (item['tvdb'],)).fetchone()
-				if fetch: it = eval(fetch[1])
+				if fetch: it = literal_eval(fetch[1])
 			except: log_utils.error()
 			try:
 				if it: raise Exception()

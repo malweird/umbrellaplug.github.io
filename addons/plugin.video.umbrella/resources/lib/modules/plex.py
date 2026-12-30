@@ -40,7 +40,7 @@ class Plex():
 
 	def auth_loop(self):
 		control.sleep(5000)
-		data = requests.get(self.check_url, headers=self.headers)
+		data = requests.get(self.check_url, headers=self.headers, timeout=20)
 		if data.status_code != 200: return self.plex_error(data.status_code)
 		try: self.token = re.search(r'<auth_token>(.*?)</auth_token>', data.text, re.I).group(1)
 		except: self.token = ''
@@ -59,7 +59,7 @@ class Plex():
 	def auth(self):
 		self.token = ''
 		url = base_url + '/pins.xml'
-		code_data = requests.post(url, headers=self.headers)
+		code_data = requests.post(url, headers=self.headers, timeout=20)
 		if code_data.status_code != 201: return self.plex_error(code_data.status_code)
 		code_data = code_data.text
 		code = re.search(r'<code>(.*?)</code>', code_data, re.I).group(1)
@@ -89,7 +89,7 @@ class Plex():
 
 	def get_authID(self):
 		url = base_url + '/devices.xml?X-Plex-Client-Identifier=%s&X-Plex-Token=%s' % (self.client_id, self.token)
-		results = requests.get(url, headers=self.headers)
+		results = requests.get(url, headers=self.headers, timeout=20)
 		if results.status_code != 200: return self.plex_error(results.status_code)
 		log_utils.log('Plex get_authID response: %s' % results.text[:2000], __name__, log_utils.LOGDEBUG)
 		devices = re.findall(r'(<Device\s.+?</Device>|<Device\s[^>]+/>)', results.text, flags=re.M | re.S | re.I)
@@ -106,7 +106,7 @@ class Plex():
 
 	def get_plexshare_resource(self):
 		url = base_url + '/api/v2/resources?includeHttps=1&X-Plex-Client-Identifier=%s&X-Plex-Token=%s' % (self.client_id, self.token)
-		resources = requests.get(url, headers=self.headers)
+		resources = requests.get(url, headers=self.headers, timeout=20)
 		if resources.status_code != 200: return self.plex_error(resources.status_code)
 		log_utils.log('Plex get_plexshare_resource response: %s' % resources.text[:2000], __name__, log_utils.LOGDEBUG)
 		resources = re.findall(r'(<resource\s.+?</resource>)', resources.text, flags=re.M | re.S)
@@ -137,7 +137,7 @@ class Plex():
 
 	def revoke(self):
 		url = "https://plex.tv/devices/%s.xml?X-Plex-Token=%s" % (self.device_id, self.token)
-		result = requests.delete(url)
+		result = requests.delete(url, timeout=20)
 		if result.status_code != 200: self.plex_error(result.status_code)
 		control.homeWindow.setProperty('umbrella.updateSettings', 'false')
 		control.setSetting('plexsharetoken', '')

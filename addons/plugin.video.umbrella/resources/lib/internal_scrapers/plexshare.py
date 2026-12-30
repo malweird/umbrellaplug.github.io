@@ -75,7 +75,7 @@ class source:
 
 			try: results = requests.get(url,timeout=10)
 			except requests.exceptions.SSLError: 
-				results = requests.get(url, verify=False)
+				results = requests.get(url, verify=False, timeout=20)
 
 			if episode_title:
 				results = re.findall(r'(<Video[^>]*type="episode"[^>]*>.*?</Video>)', results.text, flags=re.M | re.S)

@@ -12,6 +12,7 @@ from urllib.parse import quote_plus
 from resources.lib.database import cache, metacache, fanarttv_cache
 from resources.lib.indexers.tmdb import TVshows as tmdb_indexer
 from resources.lib.indexers.fanarttv import FanartTv
+from resources.lib.modules import log_utils
 from resources.lib.modules.network_art import network_icon
 from resources.lib.modules import client
 from resources.lib.modules.control import notification, sleep, apiLanguage, setting as getSetting
@@ -34,7 +35,7 @@ class TVMaze:
 			try:
 				response = session.get(url, timeout=20)
 			except requests.exceptions.SSLError:
-				response = session.get(url, verify=False)
+				response = session.get(url, verify=False, timeout=20)
 		except requests.exceptions.ConnectionError:
 			return notification(message=32024)
 		if response.status_code in (200, 201): return response.json()
@@ -182,7 +183,6 @@ class TVshows(TVMaze):
 				self.meta = [i for i in self.meta if i.get('tmdb')] # without this ui removed missing tmdb but it still writes these cases to metacache?
 				metacache.insert(self.meta)
 			except:
-				from resources.lib.modules import log_utils
 				log_utils.error()
 		try:
 			threads = []

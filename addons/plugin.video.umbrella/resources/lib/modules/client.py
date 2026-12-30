@@ -32,16 +32,19 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 			post = bytes(post, encoding='utf-8')
 
 		handlers = []
+		# Openers stay local to this request. install_opener() is process-wide, and with a reused
+		# interpreter one redirect=False call would stop every later request following redirects.
+		open_url = urllib2.urlopen
 		if proxy is not None:
 			handlers += [urllib2.ProxyHandler({'http':'%s' % (proxy)}), urllib2.HTTPHandler]
 			opener = urllib2.build_opener(*handlers)
-			urllib2.install_opener(opener)
+			open_url = opener.open
 
 		if output == 'cookie' or output == 'extended' or close is not True:
 			cookies = cookiejar.LWPCookieJar()
 			handlers += [urllib2.HTTPHandler(), urllib2.HTTPSHandler(), urllib2.HTTPCookieProcessor(cookies)]
 			opener = urllib2.build_opener(*handlers)
-			urllib2.install_opener(opener)
+			open_url = opener.open
 
 		if not verifySsl and version_info >= (2, 7, 12):
 			try:
@@ -49,7 +52,7 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 				ssl_context = ssl._create_unverified_context()
 				handlers += [urllib2.HTTPSHandler(context=ssl_context)]
 				opener = urllib2.build_opener(*handlers)
-				urllib2.install_opener(opener)
+				open_url = opener.open
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error()
@@ -66,7 +69,7 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 				ssl_context.verify_mode = CERT_NONE
 				handlers += [urllib2.HTTPSHandler(context=ssl_context)]
 				opener = urllib2.build_opener(*handlers)
-				urllib2.install_opener(opener)
+				open_url = opener.open
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error()
@@ -91,23 +94,20 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 		if redirect is False:
 			class NoRedirectHandler(urllib2.HTTPRedirectHandler):
 				def http_error_302(self, reqst, fp, code, msg, head):
-					infourl = addinfourl(fp, head, reqst.get_full_url())
-					infourl.status = code
-					infourl.code = code
-					return infourl
+					return addinfourl(fp, head, reqst.get_full_url(), code) # .status is a read-only property since Python 3.9
 				http_error_300 = http_error_302
 				http_error_301 = http_error_302
 				http_error_303 = http_error_302
 				http_error_307 = http_error_302
-			opener = urllib2.build_opener(NoRedirectHandler())
-			urllib2.install_opener(opener)
+			opener = urllib2.build_opener(NoRedirectHandler(), *handlers)
+			open_url = opener.open
 			try: del headers['Referer']
 			except: pass
 
 		req = urllib2.Request(url, data=post)
 		_add_request_header(req, headers)
 		try:
-			response = urllib2.urlopen(req, timeout=int(timeout))
+			response = open_url(req, timeout=int(timeout))
 		except HTTPError as error_response:# if HTTPError, using "as response" will be reset after entire Exception code runs and throws error around line 247 as "local variable 'response' referenced before assignment", re-assign it
 			response = error_response
 			try: ignore = ignoreErrors and (int(response.code) == ignoreErrors or int(response.code) in ignoreErrors)
@@ -152,7 +152,7 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 						headers['Cookie'] = cf
 						req = urllib2.Request(url, data=post)
 						_add_request_header(req, headers)
-						response = urllib2.urlopen(req, timeout=int(timeout))
+						response = open_url(req, timeout=int(timeout))
 					else:
 						if error is False:
 							from resources.lib.modules import log_utils
@@ -211,19 +211,6 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 		if not as_bytes:
 			# result = result.decode('utf-8') # UnicodeDecodeError -> 'utf-8' codec can't decode byte 0xe5
 			result = result.decode(encoding='utf-8', errors='ignore')
-
-		if not as_bytes and 'sucuri_cloudproxy_js' in result: # who da fuck?
-			su = sucuri().get(result)
-			headers['Cookie'] = su
-			req = urllib2.Request(url, data=post)
-			_add_request_header(req, headers)
-			response = urllib2.urlopen(req, timeout=int(timeout))
-			if limit == '0': result = response.read(224 * 1024)
-			elif limit is not None: result = response.read(int(limit) * 1024)
-			else: result = response.read(5242880)
-			try: encoding = response.headers["Content-Encoding"]
-			except: encoding = None
-			if encoding == 'gzip': result = gzip.GzipFile(fileobj=BytesIO(result)).read()
 
 		if not as_bytes and 'Blazingfast.io' in result and 'xhr.open' in result: # who da fuck?
 			netloc = '%s://%s' % (urlparse(url).scheme, urlparse(url).netloc)
@@ -406,11 +393,10 @@ class cfcookie:
 			cookies = cookiejar.LWPCookieJar()
 			handlers = [urllib2.HTTPHandler(), urllib2.HTTPSHandler(), urllib2.HTTPCookieProcessor(cookies)]
 			opener = urllib2.build_opener(*handlers)
-			opener = urllib2.install_opener(opener)
 			try:
 				req = urllib2.Request(query)
 				_add_request_header(req, headers)
-				response = urllib2.urlopen(req, timeout=int(timeout))
+				response = opener.open(req, timeout=int(timeout))
 			except: pass
 			cookie = '; '.join(['%s=%s' % (i.name, i.value) for i in cookies])
 			if 'cf_clearance' in cookie: self.cookie = cookie
@@ -421,7 +407,9 @@ class cfcookie:
 	def parseJSString(self, s):
 		try:
 			offset = 1 if s[0] == '+' else 0
-			val = int(eval(s.replace('!+[]', '1').replace('!![]', '1').replace('[]', '0').replace('(', 'str(')[offset:]))
+			expr = s.replace('!+[]', '1').replace('!![]', '1').replace('[]', '0')[offset:]
+			if not re.match(r'^[01+()\s]+$', expr): raise ValueError('unexpected challenge content') # comes from a web page, never evaluate anything but arithmetic
+			val = int(eval(expr.replace('(', 'str(')))
 			return val
 		except:
 			from resources.lib.modules import log_utils
@@ -469,29 +457,3 @@ class bfcookie:
 		plain_text += decrypter.feed()
 		f = hexlify(plain_text)
 		return f
-
-
-class sucuri:
-	def __init__(self):
-		self.cookie = None
-
-	def get(self, result):
-		from base64 import b64decode
-		try:
-			s = re.compile(r"S\s*=\s*'([^']+)").findall(result)[0]
-			s = b64decode(s)
-			s = s.replace(' ', '')
-			s = re.sub(r'String\.fromCharCode\(([^)]+)\)', r'chr(\1)', s)
-			s = re.sub(r'\.slice\((\d+),(\d+)\)', r'[\1:\2]', s)
-			s = re.sub(r'\.charAt\(([^)]+)\)', r'[\1]', s)
-			s = re.sub(r'\.substr\((\d+),(\d+)\)', r'[\1:\1+\2]', s)
-			s = re.sub(r';location.reload\(\);', '', s)
-			s = re.sub(r'\n', '', s)
-			s = re.sub(r'document\.cookie', 'cookie', s)
-			cookie = '' ; exec(s)
-			self.cookie = re.compile(r'([^=]+)=(.*)').findall(cookie)[0]
-			self.cookie = '%s=%s' % (self.cookie[0], self.cookie[1])
-			return self.cookie
-		except:
-			from resources.lib.modules import log_utils
-			log_utils.error()

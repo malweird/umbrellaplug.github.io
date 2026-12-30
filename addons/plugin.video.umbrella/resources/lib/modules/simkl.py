@@ -48,7 +48,7 @@ class SIMKL:
 		control.sleep(self.auth_step*1000)
 		url = '/%s?client_id=%s&redirect_uri=urn:ietf:wg:oauth:2.0:oob' % (self.user_code, self.client_ID)
 		url = oauth_base_url + url
-		response = session.get(url)
+		response = session.get(url, timeout=20)
 		if response.status_code == 200:
 			responseJson = response.json()
 			if responseJson.get('result') == 'KO':
@@ -74,7 +74,7 @@ class SIMKL:
         #https://api.simkl.com/oauth/pin/YYYYY?client_id=xxxxxxxxxxxx
 		url = '?client_id=%s&redirect_uri=urn:ietf:wg:oauth:2.0:oob' % self.client_ID
 		url = oauth_base_url + url
-		response = session.get(url).json()
+		response = session.get(url, timeout=20).json()
 		line = '%s\n%s\n%s'
 		if control.setting('dialogs.useumbrelladialog') == 'true':
 			from resources.lib.modules import tools

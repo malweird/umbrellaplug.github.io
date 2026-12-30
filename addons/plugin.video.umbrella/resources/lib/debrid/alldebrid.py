@@ -106,7 +106,7 @@ class AllDebrid:
 		control.sleep(5000)
 		data = {'check': self.check, 'pin': self.pin}
 		url = base_url + 'pin/check'
-		response = session.post(url, data).json()
+		response = session.post(url, data, timeout=20).json()
 		response = response.get('data')
 		if 'error' in response:
 			self.token = 'failed'

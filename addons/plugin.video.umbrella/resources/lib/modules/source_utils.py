@@ -304,28 +304,15 @@ def tvshow_reboots():
 
 def copy2clip(txt):
 	from sys import platform
-	if platform == "win32":
-		try:
-			from subprocess import check_call
-			# cmd = "echo " + txt.strip() + "|clip"
-			cmd = "echo " + txt.replace('&', '^&').strip() + "|clip" # "&" is a command seperator
-			return check_call(cmd, shell=True)
-		except:
-			from resources.lib.modules import log_utils
-			log_utils.error('Windows: Failure to copy to clipboard')
-	elif platform == "darwin":
-		try:
-			from subprocess import check_call
-			cmd = "echo " + txt.strip() + "|pbcopy"
-			return check_call(cmd, shell=True)
-		except:
-			from resources.lib.modules import log_utils
-			log_utils.error('Mac: Failure to copy to clipboard')
-	elif platform == "linux":
-		try:
-			from subprocess import Popen, PIPE
-			p = Popen(["xsel", "-pi"], stdin=PIPE)
-			p.communicate(input=txt)
-		except:
-			from resources.lib.modules import log_utils
-			log_utils.error('Linux: Failure to copy to clipboard')
+	# The text goes in on stdin, never on a command line: urls come from third party providers.
+	commands = {'win32': ['clip'], 'darwin': ['pbcopy'], 'linux': ['xsel', '-pi']}
+	cmd = commands.get(platform)
+	if not cmd: return
+	try:
+		from subprocess import Popen, PIPE
+		p = Popen(cmd, stdin=PIPE)
+		p.communicate(input=txt.strip().encode('utf-8'))
+		return p.returncode
+	except:
+		from resources.lib.modules import log_utils
+		log_utils.error('Failure to copy to clipboard')

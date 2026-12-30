@@ -622,4 +622,4 @@ class TorBox:
 		for torrent in data:
 			name = torrent.get('name','Unknown')
 			request_id = torrent.get('id')
-			self.delete_torrent(request_id, name, multi=True)
+			self.delete_queued_torrent(request_id, name, multi=True)

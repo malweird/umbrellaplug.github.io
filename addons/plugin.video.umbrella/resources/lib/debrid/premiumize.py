@@ -337,7 +337,7 @@ class Premiumize:
 			media_id = media_id.encode('ascii', errors='ignore').decode('ascii', errors='ignore')
 			media_id = media_id.replace(' ', '')
 			url = '%s?items[]=%s' % (cache_check_url, media_id)
-			result = session.get(url, headers=self.headers)
+			result = session.get(url, headers=self.headers, timeout=20)
 			if any(value in response for value in ('500', '502', '504')):
 				log_utils.log('Premiumize.me Service Unavailable: %s' % response, __name__, log_utils.LOGDEBUG)
 			else: response = response.json()

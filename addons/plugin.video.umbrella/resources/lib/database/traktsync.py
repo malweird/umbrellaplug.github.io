@@ -52,6 +52,7 @@ def fetch_bookmarks(imdb, tmdb='', tvdb='', season=None, episode=None, ret_all=N
 						else: progress = match[12]
 					except: pass
 			else:
+				from resources.lib.modules import log_utils
 				try: # Lookup both IMDb and TVDb first for more accurate episode match.
 					match = dbcur.execute('''SELECT * FROM bookmarks WHERE (imdb=? AND tvdb=? AND season=? AND episode=? AND NOT imdb='' AND NOT tvdb='')''', (imdb, tvdb, season, episode)).fetchone()
 					if ret_type == 'resume_info': 

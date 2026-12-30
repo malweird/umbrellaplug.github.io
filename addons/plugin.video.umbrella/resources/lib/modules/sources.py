@@ -12,6 +12,7 @@ from time import time
 from urllib.parse import unquote, quote_plus
 from sqlite3 import dbapi2 as database
 from resources.lib.database import metacache, providerscache
+from resources.lib.database.cache import encode_value, decode_value
 from resources.lib.modules import cleandate
 from resources.lib.modules import control
 from resources.lib.modules import debrid
@@ -984,7 +985,7 @@ class Sources:
 				timestamp = cleandate.datetime_from_string(str(db_movie[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 				db_movie_valid = abs(self.time - timestamp) < single_expiry
 				if db_movie_valid:
-					sources = eval(db_movie[4])
+					sources = decode_value(db_movie[4])
 					return self.scraper_sources.extend(sources)
 		except: log_utils.error()
 		try:
@@ -993,7 +994,7 @@ class Sources:
 			if sources:
 				self.scraper_sources.extend(sources)
 				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_aliases Values (?, ?)''', (data.get('title', ''), repr(data.get('aliases', ''))))
-				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 		except: log_utils.error()
 
 	def getEpisodeSource(self, imdb, season, episode, data, source, call, pack):
@@ -1031,7 +1032,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_singleEpisodes[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_singleEpisodes_valid = abs(self.time - timestamp) < single_expiry
 					if db_singleEpisodes_valid:
-						sources = eval(db_singleEpisodes[4])
+						sources = decode_value(db_singleEpisodes[4])
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
 		elif pack == 'season': # seasonPacks db check
@@ -1041,7 +1042,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_seasonPacks[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_seasonPacks_valid = abs(self.time - timestamp) < season_expiry
 					if db_seasonPacks_valid:
-						sources = eval(db_seasonPacks[4])
+						sources = decode_value(db_seasonPacks[4])
 						sources = [i for i in sources if not 'episode_start' in i or i['episode_start'] <= int(episode) <= i['episode_end']] # filter out range items that do not apply to current episode for return
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
@@ -1052,7 +1053,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_showPacks[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_showPacks_valid = abs(self.time - timestamp) < show_expiry
 					if db_showPacks_valid:
-						sources = eval(db_showPacks[4])
+						sources = decode_value(db_showPacks[4])
 						sources = [i for i in sources if i.get('last_season') >= int(season)] # filter out range items that do not apply to current season for return
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
@@ -1062,7 +1063,7 @@ class Sources:
 				sources = []
 				sources = call().sources(data, self.hostprDict)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season, episode, repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season, episode, encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					return self.scraper_sources.extend(tag_sources(sources, data))
 				return
 			except: return log_utils.error()
@@ -1071,7 +1072,7 @@ class Sources:
 				sources = []
 				sources = call().sources_packs(data, self.hostprDict, bypass_filter=self.dev_disable_season_filter)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season,'', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season,'', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					sources = [i for i in sources if not 'episode_start' in i or i['episode_start'] <= int(episode) <= i['episode_end']] # filter out range items that do not apply to current episode for return
 					return self.scraper_sources.extend(tag_sources(sources, data))
 				return
@@ -1081,7 +1082,7 @@ class Sources:
 				sources = []
 				sources = call().sources_packs(data, self.hostprDict, search_series=True, total_seasons=data.get('_scrape_total_seasons', self.total_seasons), bypass_filter=self.dev_disable_show_filter)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					sources = [i for i in sources if i.get('last_season') >= int(season)] # filter out range items that do not apply to current season for return
 					return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()

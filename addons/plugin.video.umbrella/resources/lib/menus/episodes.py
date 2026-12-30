@@ -872,7 +872,7 @@ class Episodes:
 							result.append(i)
 					self.list = result
 			elif self.tvmaze_link in url and url == self.added_link:
-				urls = [i['url'] for i in self.calendars(idx=False)][:5]
+				urls = [i['url'] for i in self.calendars(create_directory=False)][:5]
 				self.list = []
 				for url in urls: self.list += cache.get(self.tvmaze_list, 720, url, True)
 			elif self.tvmaze_link in url:
@@ -3494,7 +3494,7 @@ class Episodes:
 				elif artPath: poster = control.joinPath(artPath, i['image'])
 				else: poster = addonThumb
 				icon = i.get('icon', '') or 'DefaultFolder.png'
-				if not icon.startswith('Default'): icon = control.joinPath(self.artPath, icon)
+				if artPath and not icon.startswith('Default'): icon = control.joinPath(artPath, icon)
 				url = 'plugin://plugin.video.umbrella/?action=%s' % i['action']
 				try: url += '&url=%s' % quote_plus(i['url'])
 				except: pass

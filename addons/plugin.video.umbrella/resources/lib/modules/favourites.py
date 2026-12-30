@@ -3,6 +3,7 @@
 	Umbrella Add-on
 """
 
+from ast import literal_eval
 from json import loads as jsloads
 from sqlite3 import dbapi2 as database
 from resources.lib.modules import control
@@ -22,9 +23,9 @@ def getFavourites(content):
 		dbcur = dbcon.cursor()
 		items = dbcur.execute("SELECT * FROM %s" % content).fetchall()
 		if content == 'episode':
-			items = [(i[0], i[1], i[2], eval(i[3])) for i in items]
+			items = [(i[0], i[1], i[2], literal_eval(i[3])) for i in items]
 		else:
-			items = [(i[0], eval(i[1])) for i in items]
+			items = [(i[0], literal_eval(i[1])) for i in items]
 	except: items = []
 	finally:
 		dbcur.close() ; dbcon.close()
@@ -35,7 +36,7 @@ def getProgress(content):
 		dbcon = database.connect(progressFile)
 		dbcur = dbcon.cursor()
 		items = dbcur.execute("SELECT * FROM %s" % content).fetchall()
-		items = [(i[0], eval(i[1])) for i in items]
+		items = [(i[0], literal_eval(i[1])) for i in items]
 	except: items = []
 	finally:
 		dbcur.close() ; dbcon.close()

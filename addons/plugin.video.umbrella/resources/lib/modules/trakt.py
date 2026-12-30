@@ -723,7 +723,7 @@ def like_list(list_owner, list_name, list_id):
 		trakt_activities.invalidate()
 		headers['Authorization'] = 'Bearer %s' % trakt_token
 		# resp_code = client._basic_request('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, method='POST', ret_code=True)
-		resp_code = session.post('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers).status_code
+		resp_code = session.post('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, timeout=20).status_code
 		if resp_code == 204:
 			control.notification(title=32315, message='Successfuly Liked list:  [COLOR %s]%s[/COLOR]' % (highlight_color, list_name))
 			sync_liked_lists()
@@ -740,7 +740,7 @@ def unlike_list(list_owner, list_name, list_id):
 		trakt_activities.invalidate()
 		headers['Authorization'] = 'Bearer %s' % trakt_token
 		# resp_code = client._basic_request('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, method='DELETE', ret_code=True)
-		resp_code = session.delete('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers).status_code
+		resp_code = session.delete('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, timeout=20).status_code
 		if resp_code == 204:
 			control.notification(title=32315, message='Successfuly Unliked list:  [COLOR %s]%s[/COLOR]' % (highlight_color, list_name))
 			traktsync.delete_liked_list(list_id)
@@ -763,7 +763,7 @@ def remove_liked_lists(trakt_ids):
 			list_id = id.get('trakt_id')
 			list_name = id.get('list_name')
 			# resp_code = client._basic_request('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, method='DELETE', ret_code=True)
-			resp_code = session.delete('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers).status_code
+			resp_code = session.delete('https://api.trakt.tv/users/%s/lists/%s/like' % (list_owner, list_id), headers=headers, timeout=20).status_code
 			if resp_code == 204:
 				control.notification(title=32315, message='Successfuly Unliked list:  [COLOR %s]%s[/COLOR]' % (highlight_color, list_name))
 				traktsync.delete_liked_list(list_id)
