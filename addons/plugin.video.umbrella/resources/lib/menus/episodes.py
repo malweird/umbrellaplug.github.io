@@ -54,7 +54,7 @@ def _episode_unaired(item, now):
 			hms = [int(x) for x in str(airtime).strip().split(':')]
 			if not 2 <= len(hms) <= 3: raise ValueError(airtime)
 			scheduled = datetime(y, m, d, *hms)
-			local_zone = pytz.timezone(tools.localZone())
+			local_zone = tools.localZone()
 			local_air = pytz.timezone(airzone).localize(scheduled).astimezone(local_zone)
 			local_now = local_zone.localize(now)
 			return 'true' if local_air > local_now else ''

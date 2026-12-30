@@ -1,6 +1,6 @@
 import re
 import requests
-from sys import argv, exit as sysexit
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from resources.lib.modules import control
 from resources.lib.modules import log_utils
@@ -78,10 +78,10 @@ class Offcloud:
 		return result
 
 	def resolve_magnet(self, magnet_url, info_hash, season, episode, title, premiered=None):
-		from resources.lib.modules.source_utils import seas_ep_filter, extras_filter
+		from resources.lib.modules.source_utils import seas_ep_filter, extras_filter, is_episode_extra
 		try:
 			extensions = supported_video_extensions()
-			extras_filtering_list = extras_filter()
+			extras_filtering_list = tuple(i for i in extras_filter() if i not in title.lower())
 			match = info_hash.lower() in self.check_cache([info_hash]).get('cachedItems', [])
 			if not match: return None
 			files = self._POST(self.cache_download, data={'url': magnet_url})
@@ -89,10 +89,11 @@ class Offcloud:
 			selected = [f for f in files if f.get('filename', '').lower().endswith(tuple(extensions))]
 			if not selected: return None
 			if season:
-				selected = [f for f in selected if seas_ep_filter(season, episode, f['filename'], premiered=premiered) and not any(x in f['filename'].lower() for x in extras_filtering_list)]
+				selected = [f for f in selected if seas_ep_filter(season, episode, f['filename'], premiered=premiered) and not is_episode_extra(season, episode, f['filename'], extras_filtering_list, premiered)]
 			else:
 				if self._m2ts_check(selected): raise Exception('_m2ts_check failed')
-				selected = [f for f in selected if not any(x in f['filename'] for x in extras_filtering_list)]
+				selected = [f for f in selected if not any(x in f['filename'].lower() for x in extras_filtering_list)]
+				selected.sort(key=lambda f: float(f.get('size') or 0), reverse=True)
 			if not selected: return None
 			return selected[0]['url']
 		except:
@@ -105,7 +106,7 @@ class Offcloud:
 			files = self._POST(self.cache_download, data={'url': magnet_url})
 			if not isinstance(files, list): return None
 			return [
-				{'link': f['url'], 'filename': f['filename'], 'size': f.get('size', 0)}
+				{'link': f['url'], 'filename': f['filename'], 'size': float(f.get('size') or 0) / 1073741824}
 				for f in files if f.get('filename', '').lower().endswith(tuple(extensions))
 			]
 		except:
@@ -266,7 +267,7 @@ class Offcloud:
 			except: pass
 
 	def user_cloud_to_listItem(self, folder_id=None):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		quote_plus = requests.utils.quote
 		highlight_color = getSetting('highlight.color')
 		folder_str, deleteMenu = getLS(40046).upper(), getLS(40050)
@@ -321,7 +322,7 @@ class Offcloud:
 		control.directory(syshandle, cacheToDisc=True)
 
 	def browse_user_torrents(self, folder_id):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		quote_plus = requests.utils.quote
 		extensions = supported_video_extensions()
 		file_str, downloadMenu = getLS(40047).upper(), getLS(40048)

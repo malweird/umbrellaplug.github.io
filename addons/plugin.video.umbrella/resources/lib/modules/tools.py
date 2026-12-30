@@ -38,12 +38,9 @@ FormatTimeShort = '%H:%M'
 
 def localZone():
 	try:
-		if time.daylight: # 1 if defined as DST zone
-			local_time = time.localtime()
-			if local_time.tm_isdst: offsetHour = time.altzone / 3600
-			else: offsetHour = time.timezone / 3600
-		else: offsetHour = time.timezone / 3600
-		return 'Etc/GMT%+d' % offsetHour
+		# a fixed offset in minutes: 'Etc/GMT' names only exist for whole hours (India, Adelaide, Nepal)
+		offset = time.altzone if time.daylight and time.localtime().tm_isdst else time.timezone
+		return pytz.FixedOffset(-offset // 60)
 	except:
 		from resources.lib.modules import log_utils
 		log_utils.error()
@@ -59,11 +56,11 @@ def convert_time(stringTime, stringDay=None, abbreviate=False, formatInput=Forma
 		else: formatNew = formatInput
 
 		if zoneFrom == ZoneUtc: zoneFrom = pytz.timezone('UTC')
-		elif zoneFrom == ZoneLocal: zoneFrom = pytz.timezone(localZone())
+		elif zoneFrom == ZoneLocal: zoneFrom = localZone()
 		else: zoneFrom = pytz.timezone(zoneFrom)
 
 		if zoneTo == ZoneUtc: zoneTo = pytz.timezone('UTC')
-		elif zoneTo == ZoneLocal: zoneTo = pytz.timezone(localZone())
+		elif zoneTo == ZoneLocal: zoneTo = localZone()
 		else: zoneTo = pytz.timezone(zoneTo)
 
 		# Provider airtimes may include seconds even when the UI displays minutes.

@@ -4,7 +4,7 @@
 """
 
 import re
-from sys import argv
+import sys
 from urllib.request import urlopen, Request
 from xbmcgui import ListItem
 from xbmcplugin import addDirectoryItem
@@ -44,7 +44,7 @@ class youtube_menu(object):
 			liz.setArt({'icon': 'DefaultFolder.png', 'thumb': iconimage, 'fanart': fanart})
 			#liz.setInfo(type='video', infoLabels={'title': name, 'plot': description})
 			control.set_info(liz, {'title': name, 'plot': description})
-			addDirectoryItem(handle=int(argv[1]), url=url, listitem=liz, isFolder=isFolder)
+			addDirectoryItem(handle=int(sys.argv[1]), url=url, listitem=liz, isFolder=isFolder)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -56,7 +56,7 @@ class youtube_menu(object):
 			liz.setArt({'icon': 'DefaultFolder.png', 'thumb': iconimage, 'fanart': fanart})
 			#liz.setInfo(type='video', infoLabels={'title': name})
 			control.set_info(liz, {'title': name})
-			addDirectoryItem(handle=int(argv[1]), url=url, listitem=liz, isFolder=False)
+			addDirectoryItem(handle=int(sys.argv[1]), url=url, listitem=liz, isFolder=False)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -68,7 +68,7 @@ class youtube_menu(object):
 			#liz.setInfo( type='video', infoLabels={'title': name})
 			control.set_info(liz, {'title': name})
 			liz.setArt({'thumb': icon, 'banner': 'DefaultVideo.png', 'fanart': fanart})
-			addDirectoryItem(handle=int(argv[1]), url=work_url, listitem=liz, isFolder=True)
+			addDirectoryItem(handle=int(sys.argv[1]), url=work_url, listitem=liz, isFolder=True)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -80,7 +80,7 @@ class youtube_menu(object):
 			#liz.setInfo( type='video', infoLabels={'title': name})
 			control.set_info(liz, {'title': name})
 			liz.setArt({'thumb': icon, 'banner': 'DefaultVideo.png', 'fanart': fanart})
-			addDirectoryItem(handle=int(argv[1]), url=work_url, listitem=liz, isFolder=True)
+			addDirectoryItem(handle=int(sys.argv[1]), url=work_url, listitem=liz, isFolder=True)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -93,7 +93,7 @@ class youtube_menu(object):
 			#liz.setInfo( type='video', infoLabels={'title': name})
 			control.set_info(liz, {'title': name})
 			liz.setArt({'thumb': icon, 'banner': 'DefaultVideo.png', 'fanart': fanart})
-			addDirectoryItem(handle=int(argv[1]), url=work_url, listitem=liz, isFolder=True)
+			addDirectoryItem(handle=int(sys.argv[1]), url=work_url, listitem=liz, isFolder=True)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -105,7 +105,7 @@ class youtube_menu(object):
 			#liz.setInfo( type='video', infoLabels={'title': name})
 			control.set_info(liz, {'title': name})
 			liz.setArt({'thumb': icon, 'banner': 'DefaultVideo.png', 'fanart': fanart})
-			addDirectoryItem(handle=int(argv[1]), url=work_url, listitem=liz, isFolder=True)
+			addDirectoryItem(handle=int(sys.argv[1]), url=work_url, listitem=liz, isFolder=True)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -118,7 +118,7 @@ class youtube_menu(object):
 			control.set_info(liz, {'title': name})
 			liz.setArt({'thumb': icon, 'banner': 'DefaultVideo.png', 'fanart': fanart})
 			liz.setProperty('IsPlayable', 'true')
-			addDirectoryItem(handle=int(argv[1]), url=work_url, listitem=liz, isFolder=False)
+			addDirectoryItem(handle=int(sys.argv[1]), url=work_url, listitem=liz, isFolder=False)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()

@@ -207,7 +207,7 @@ def request(url, close=True, redirect=True, error=False, proxy=None, post=None, 
 		try: encoding = response.headers["Content-Encoding"]
 		except: encoding = None
 
-		if encoding == 'gzip': result = gzip.GzipFile(fileobj=BytesIO(result)).read()
+		if encoding == 'gzip' and flare != 'cloudflare': result = gzip.GzipFile(fileobj=BytesIO(result)).read() # cfscrape already decompressed
 		if not as_bytes:
 			# result = result.decode('utf-8') # UnicodeDecodeError -> 'utf-8' codec can't decode byte 0xe5
 			result = result.decode(encoding='utf-8', errors='ignore')

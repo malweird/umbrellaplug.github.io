@@ -165,6 +165,13 @@ def seas_filter(season, release_title, split=False):
 		log_utils.error()
 		return None
 
+def is_episode_extra(season, episode, filename, extras, premiered=None):
+	# Look only at what follows the SxxExx tag: "Inside No. 9" or "Extras" in the show name is not an extra.
+	name = filename.rsplit('/', 1)[-1].lower()
+	if re.match(r'sample[^a-z0-9]', name): return True
+	info = seas_ep_filter(season, episode, filename, split=True, premiered=premiered) or ''
+	return any(x in info for x in extras)
+
 def extras_filter():
 	return ('sample', 'extra', 'deleted', 'unused', 'footage', 'inside', 'blooper', 'making.of', 'feature', 'featurette', 'behind.the.scenes', 'trailer')
 

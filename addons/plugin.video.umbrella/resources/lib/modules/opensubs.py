@@ -56,7 +56,9 @@ class Opensubs():
 		else:
 			response = requests.post(url, headers=self.headers, json=data, timeout=20)
 			response = response.json()
-			control.setSetting('opensubstoken', response.get('token'))
+			token = response.get('token')
+			if not token: return False
+			control.setSetting('opensubstoken', token)
 			return True
 
 	def getSubs(self, title, imdb, year, season=None, episode=None):

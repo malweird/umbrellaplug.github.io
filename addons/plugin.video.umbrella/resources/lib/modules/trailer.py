@@ -6,7 +6,7 @@
 from json import loads as jsloads
 from random import choice
 import re
-from sys import argv
+import sys
 from urllib.parse import quote_plus
 from resources.lib.modules import client
 from resources.lib.modules import control
@@ -46,9 +46,9 @@ class Trailer:
 			#item.setInfo(type='video', infoLabels={'title': title})
 			meta = {'title': title}
 			control.set_info(item, meta)
-			control.addItem(handle=int(argv[1]), url=url, listitem=item, isFolder=False)
+			control.addItem(handle=int(sys.argv[1]), url=url, listitem=item, isFolder=False)
 			control.refresh()
-			control.resolve(handle=int(argv[1]), succeeded=True, listitem=item)
+			control.resolve(handle=int(sys.argv[1]), succeeded=True, listitem=item)
 			if windowedtrailer == 1:
 				control.sleep(1000)
 				while control.player.isPlayingVideo():

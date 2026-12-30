@@ -4,6 +4,7 @@
 	Umbrella Add-on
 """
 
+from functools import lru_cache
 import re
 from resources.lib.modules import cleantitle
 
@@ -19,46 +20,29 @@ def aliases_to_array(aliases, filter=None):
 		log_utils.error()
 		return []
 
+@lru_cache(maxsize=512)
+def _clean_title(title):
+	return cleantitle.get(title.replace('&', 'and')) if title else None
+
 def cloud_check_title(title, aliases, release_title):
-	aliases = aliases_to_array(aliases)
-	title_list = []
-	title_list_append = title_list.append
-	if aliases:
-		for item in aliases:
-			try:
-				alias = item.replace('&', 'and')
-				if alias in title_list: continue
-				title_list_append(alias)
-			except:
-				from resources.lib.modules import log_utils
-				log_utils.error()
 	try:
-		match = True
-		title = title.replace('&', 'and')
-		title_list_append(title)
-
-		# release_title = release_title_format(release_title).replace('!', '').replace('(', '').replace(')', '').replace('&', 'and') # converts to .lower()
+		names = []
+		for item in list(aliases_to_array(aliases) or []) + [title]:
+			clean = _clean_title(item)
+			if clean and clean not in names: names.append(clean)
 		release_title = release_title.replace('&', 'and')
-		release_title = re.split(r'(?:19|20)[0-9]{2}', release_title)[0] # split by 4 digit year
-
-		clean_release_title = cleantitle.get(release_title)
-		if not clean_release_title:
-			match = False
-		else:
-			for i in title_list:
-				clean_i = cleantitle.get(i)
-				if not clean_i:
-					match = False
-					break
-				if clean_i in clean_release_title:
-					break
-			else:
-				match = False
-		return match
+		base = cleantitle.get(re.split(r'(?:19|20)[0-9]{2}', release_title)[0]) or '' # split by 4 digit year
+		if any(name in base for name in names): return True
+		# The split cuts titles that contain a year themselves (1917, Blade Runner 2049).
+		year_names = [name for name in names if re.search(r'(?:19|20)[0-9]{2}', name)]
+		if not year_names: return False
+		full = cleantitle.get(release_title) or ''
+		parts = [cleantitle.get(part) or '' for part in release_title.split('/')]
+		return any(any(part.startswith(name) for part in parts) if name.isdigit() else name in full for name in year_names)
 	except:
 		from resources.lib.modules import log_utils
 		log_utils.error()
-		return match
+		return False
 
 def release_title_format(release_title):
 	try:

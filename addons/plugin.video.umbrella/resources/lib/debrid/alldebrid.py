@@ -7,7 +7,8 @@ from json import dumps as jsdumps, loads as jsloads
 import re
 import requests
 from requests.adapters import HTTPAdapter
-from sys import argv, exit as sysexit
+import sys
+from sys import exit as sysexit
 from urllib3.util.retry import Retry
 from urllib.parse import quote_plus
 from resources.lib.database import cache
@@ -108,7 +109,7 @@ class AllDebrid:
 		url = base_url + 'pin/check'
 		response = session.post(url, data, timeout=20).json()
 		response = response.get('data')
-		if 'error' in response:
+		if not response or 'error' in response:
 			self.token = 'failed'
 			control.notification(message=40021, icon=ad_icon)
 			log_utils.log(40021, __name__, log_utils.LOGWARNING)
@@ -277,7 +278,7 @@ class AllDebrid:
 		return self._get(url)
 
 	def user_transfers_to_listItem(self):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		transfer_files = self.user_cloud()['magnets']
 		if not transfer_files:
 			if self.server_notifications: control.notification(message='Request Failure-Empty Content', icon=ad_icon)
@@ -321,7 +322,7 @@ class AllDebrid:
 		control.directory(syshandle, cacheToDisc=True)
 
 	def user_cloud_to_listItem(self, folder_id=None):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		folder_str, deleteMenu = getLS(40046).upper(), getLS(40050)
 		cloud_dict = self.user_cloud()['magnets']
 		cloud_dict = [i for i in cloud_dict if i['statusCode'] == 4]
@@ -348,7 +349,7 @@ class AllDebrid:
 		control.directory(syshandle, cacheToDisc=True)
 
 	def browse_user_cloud(self, folder):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		extensions = supported_video_extensions()
 
 		try:
@@ -466,15 +467,19 @@ class AllDebrid:
 						norm = {'filename': name, 'link': link, 'size': item.get('s', 0)}
 						append(norm)
 						continue
-					try:
-						link_info = cache.get(self.unrestrict_link, 168, link, True)  # returnAll=True path
-						if not link_info: continue
-						resolved_name = link_info.get('filename', name)
-						if seas_ep_filter(season, episode, resolved_name, premiered=premiered):
-							norm = {'filename': resolved_name, 'link': link, 'size': item.get('s', 0)}
-							append(norm)
-					except:
-						log_utils.error()
+				if not correct_files: # names gave nothing, ask the api for the final file names (one request per file)
+					for item in valid_results:
+						name, link = item.get('n', ''), item.get('l', '')
+						if '.m2ts' in name.lower(): continue
+						try:
+							link_info = cache.get(self.unrestrict_link, 168, link, True)  # returnAll=True path
+							if not link_info: continue
+							resolved_name = link_info.get('filename', name)
+							if seas_ep_filter(season, episode, resolved_name, premiered=premiered):
+								norm = {'filename': resolved_name, 'link': link, 'size': item.get('s', 0)}
+								append(norm)
+						except:
+							log_utils.error()
 
 				if len(correct_files) == 0:
 					failed_reason = 'no matching episode found'

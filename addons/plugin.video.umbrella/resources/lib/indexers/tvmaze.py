@@ -32,16 +32,12 @@ class TVMaze:
 
 	def get_request(self,url): # API calls are rate limited to allow at least 20 calls every 10 seconds per IP address
 		try:
-			try:
-				response = session.get(url, timeout=20)
-			except requests.exceptions.SSLError:
-				response = session.get(url, verify=False, timeout=20)
-		except requests.exceptions.ConnectionError:
+			response = session.get(url, timeout=20)
+		except requests.exceptions.RequestException: # includes certificate errors, never retried unverified
 			return notification(message=32024)
 		if response.status_code in (200, 201): return response.json()
 		elif response.status_code == 404:
 			if getSetting('debug.level') == '1':
-				from resources.lib.modules import log_utils
 				log_utils.log('TVMAZE get_request() failed: (404:NOT FOUND) - URL: %s' % url, __name__, level=log_utils.LOGDEBUG)
 		elif 'Retry-After' in response.headers: # API REQUESTS ARE BEING THROTTLED, INTRODUCE WAIT TIME
 			throttleTime = response.headers['Retry-After']
@@ -50,7 +46,6 @@ class TVMaze:
 			return self.get_request(url)
 		else:
 			if getSetting('debug.level') == '1':
-				from resources.lib.modules import log_utils
 				log_utils.log('TVMaze get_request() failed: URL: %s\n                       msg : TVMaze Response: %s' % (
 					url, response.text), __name__, log_utils.LOGDEBUG)
 			return None

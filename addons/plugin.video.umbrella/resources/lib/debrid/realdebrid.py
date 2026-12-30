@@ -5,10 +5,11 @@
 
 import re
 import requests
-from threading import Semaphore
+from threading import Semaphore, Thread
 _rd_magnet_semaphore = Semaphore(3)
 from requests.adapters import HTTPAdapter
-from sys import argv, exit as sysexit
+import sys
+from sys import exit as sysexit
 from urllib3.util.retry import Retry
 from urllib.parse import quote_plus
 from resources.lib.database import cache
@@ -102,7 +103,7 @@ class RealDebrid:
 			log_utils.error()
 		return response
 
-	def _post(self, url, data):
+	def _post(self, url, data, retry=False):
 		#pause for real debrid api restriction of 1 request per second
 		#control.sleep(1000)
 		try:
@@ -123,8 +124,8 @@ class RealDebrid:
 				return None
 			else: response = response.json()
 			if any(value in str(response) for value in ('bad_token', 'Bad Request')):
-				self.refresh_token()
-				response = self._post(original_url, data)
+				if retry or not self.refresh_token(): return None
+				return self._post(original_url, data, retry=True)
 			elif 'error' in response:
 				message = response.get('error')
 				if message in ('action_already_done', 'infringing_file', 'parameter_missing', 'too_many_requests'): return None
@@ -224,7 +225,7 @@ class RealDebrid:
 
 	def user_torrents_to_listItem(self):
 		try:
-			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 			torrent_files = self.user_torrents()
 			if not torrent_files: return
 			# torrent_files = [i for i in torrent_files if i['status'] == 'downloaded']
@@ -253,7 +254,7 @@ class RealDebrid:
 
 	def browse_user_torrents(self, folder_id):
 		try:
-			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 			torrent_files = self.torrent_info(folder_id)
 		except: return
 		extensions = supported_video_extensions()
@@ -303,9 +304,9 @@ class RealDebrid:
 		try:
 			if not control.yesnoDialog(getLS(40050) % '?\n' + name, '', ''): return
 			ck_token = self._get('user', token_ck=True) # check token, and refresh if needed
-			url = torrents_delete_url + "/%s&auth_token=%s" % (media_id, self.token)
+			url = torrents_delete_url + "/%s?auth_token=%s" % (media_id, self.token)
 			response = session.delete(rest_base_url + url, timeout=20)
-			if not 'error' in response:
+			if response.ok:
 				if self.server_notifications: control.notification(message='Real-Debrid: %s was removed from your active Torrents' % name, icon=rd_icon)
 				log_utils.log('Real-Debrid: %s was removed from your active Torrents' % name, __name__, log_utils.LOGDEBUG)
 				control.refresh()
@@ -327,7 +328,7 @@ class RealDebrid:
 	def my_downloads_to_listItem(self, page):
 		try:
 			from resources.lib.modules import cleandate
-			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+			sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 			my_downloads, pages = self.downloads(page)
 		except: my_downloads = None
 		if not my_downloads: return
@@ -380,9 +381,9 @@ class RealDebrid:
 		try:
 			if not control.yesnoDialog(getLS(40050) % '?\n' + name, '', ''): return
 			ck_token = self._get('user', token_ck=True) # check token, and refresh if needed
-			url = downloads_delete_url + "/%s&auth_token=%s" % (media_id, self.token)
+			url = downloads_delete_url + "/%s?auth_token=%s" % (media_id, self.token)
 			response = session.delete(rest_base_url + url, timeout=20)
-			if not 'error' in response:
+			if response.ok:
 				if self.server_notifications: control.notification(message='Real-Debrid: %s was removed from your MyDownloads' % name, icon=rd_icon)
 				log_utils.log('Real-Debrid: %s was removed from your MyDownloads' % name, __name__, log_utils.LOGDEBUG)
 				control.refresh()
@@ -456,7 +457,7 @@ class RealDebrid:
 						file_url, failed_reason = None, 'RD returned unsupported .rar file --> %s' % file_url
 					elif not file_url.lower().endswith(tuple(extensions)):
 						file_url, failed_reason = None, 'RD returned unsupported file extension --> %s' % file_url
-					if file_url and not self.store_to_cloud: self.delete_torrent(torrent_id)
+					if file_url and not self.store_to_cloud: Thread(target=self.delete_torrent, args=(torrent_id,)).start()
 				else:
 					failed_reason = 'No matching video file found'
 				if not file_url:
@@ -506,11 +507,12 @@ class RealDebrid:
 		def _return_failed(message=getLS(33586)):
 			try: self.progressDialog.close()
 			except: pass
-			self.delete_torrent(torrent_id)
+			if torrent_id: self.delete_torrent(torrent_id)
 			control.hide()
 			control.sleep(500)
 			control.okDialog(title=getLS(40018), message=message)
 			return False
+		torrent_id = ''
 		control.busy()
 		try:
 			active_count = self.torrents_activeCount()
@@ -529,7 +531,7 @@ class RealDebrid:
 		if status == 'magnet_conversion':
 			line1 = getLS(40013)
 			line2 = torrent_info['filename']
-			line3 = getLS(40012) % str(torrent_info['seeders'])
+			line3 = getLS(40012) % str(torrent_info.get('seeders', 0))
 			timeout = 100
 			###################
 			if show_popup:
@@ -553,7 +555,7 @@ class RealDebrid:
 				torrent_info = self.torrent_info(torrent_id)
 				status = torrent_info['status']
 				if any(x in status for x in stalled): return _return_failed()
-				line3 = getLS(40012) % str(torrent_info['seeders'])
+				line3 = getLS(40012) % str(torrent_info.get('seeders', 0))
 			if show_popup:
 				try: self.progressDialog.close()
 				except: pass
@@ -693,9 +695,9 @@ class RealDebrid:
 	def delete_torrent(self, torrent_id):
 		try:
 			ck_token = self._get('user', token_ck=True) # check token, and refresh if needed
-			url = torrents_delete_url + "/%s&auth_token=%s" % (torrent_id, self.token)
+			url = torrents_delete_url + "/%s?auth_token=%s" % (torrent_id, self.token)
 			response = session.delete(rest_base_url + url, timeout=20)
-			if not 'error' in response:
+			if response.ok:
 				log_utils.log('Real-Debrid: Torrent ID %s was removed from your active torrents' % torrent_id, __name__, log_utils.LOGDEBUG)
 		except: log_utils.error('Real-Debrid Error: DELETE TORRENT %s : ')
 

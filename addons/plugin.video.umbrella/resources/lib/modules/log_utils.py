@@ -5,6 +5,7 @@
 
 from datetime import datetime
 import inspect
+import re
 from resources.lib.modules import string_tools
 from resources.lib.modules.control import transPath, setting as getSetting, lang, joinPath, existsPath
 
@@ -19,6 +20,12 @@ debug_list = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'FATAL']
 DEBUGPREFIX = '[ plugin.video.umbrella: %s ]'
 LOGPATH = transPath('special://logpath/')
 
+# Logs are uploaded publicly for support, so credentials must never reach them.
+_SECRET = re.compile(r'''(?i)((?:token|api_?key|client_secret|password|pwd)(?:["']?\s*[=:]\s*["']?|%3D)|Authorization["']?\s*[=:]\s*["']?(?:Basic|Bearer)(?:\s|%20|\+))[^&\s"'<>,;|)\\]+''')
+
+def redact(text):
+	return _SECRET.sub(r'\1[redacted]', text)
+
 
 def log(msg, caller=None, level=LOGINFO):
 	debug_enabled = getSetting('debug.enabled') == 'true'
@@ -29,6 +36,8 @@ def log(msg, caller=None, level=LOGINFO):
 
 	if isinstance(msg, int): msg = lang(msg) # for strings.po translations
 	try:
+		if isinstance(msg, str): msg = redact(msg)
+		if isinstance(caller, str): caller = redact(caller)
 		if not msg.isprintable(): # ex. "\n" is not a printable character so returns False on those cases
 			msg = '%s (NORMALIZED by log_utils.log())' % string_tools.normalize(msg)
 		if isinstance(msg, bytes):
@@ -73,6 +82,7 @@ def log(msg, caller=None, level=LOGINFO):
 
 def log_force(msg, level=LOGWARNING):
 	import xbmc
+	if isinstance(msg, str): msg = redact(msg)
 	xbmc.log('%s: %s' % (DEBUGPREFIX % debug_list[level], msg), level)
 
 def error(message=None, exception=True):
@@ -149,7 +159,7 @@ def upload_LogFile(name):
 		text = f.read()
 		f.close()
 		UserAgent = 'script.kodi.loguploader: 1.0'
-		response = requests.post(url + 'documents', data=text.encode('utf-8', errors='ignore'), headers={'User-Agent': UserAgent}, timeout=30)
+		response = requests.post(url + 'documents', data=redact(text).encode('utf-8', errors='ignore'), headers={'User-Agent': UserAgent}, timeout=30)
 		if 'key' in response.json():
 			result = url + response.json()['key']
 			log('%s log file uploaded to: %s' % (name, result))

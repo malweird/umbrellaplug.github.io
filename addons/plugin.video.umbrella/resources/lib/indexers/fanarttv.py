@@ -20,10 +20,8 @@ class FanartTv:
 
 	def get_request(self, url):
 		try:
-			try: result = session.get(url, headers=self.headers, timeout=20)
-			except requests.exceptions.SSLError:
-				result = session.get(url, headers=self.headers, verify=False, timeout=20)
-		except requests.exceptions.ConnectionError:
+			result = session.get(url, headers=self.headers, timeout=20)
+		except requests.exceptions.RequestException: # includes certificate errors, never retried unverified
 			notification(message='FANART.TV Temporary Server Problems')
 			from resources.lib.modules import log_utils
 			log_utils.error()

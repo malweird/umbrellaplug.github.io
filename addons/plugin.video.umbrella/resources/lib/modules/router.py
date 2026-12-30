@@ -1091,7 +1091,7 @@ def router(argv2):
 			premiumize.Premiumize().delete(params.get('type'), params.get('id'), name)
 		elif action == 'pm_DeleteTransfer':
 			from resources.lib.debrid import premiumize
-			premiumize.Premiumize().delete_transfer(params.get('id'), name)
+			premiumize.Premiumize().delete_transfer(params.get('id'), name, silent=False)
 		elif action == 'pm_ClearFinishedTransfers': # disabled for now till PM fixes
 			from resources.lib.debrid import premiumize
 			premiumize.Premiumize().clear_finished_transfers()
@@ -1888,6 +1888,9 @@ def router(argv2):
 		# 	from resources.lib.debrid.easydebrid import EasyDebrid as debrid_function
 		elif caller == 'TorBox':
 			from resources.lib.debrid.torbox import TorBox as debrid_function
+		elif caller == 'Offcloud':
+			from resources.lib.debrid.offcloud import Offcloud as debrid_function
+		else: return
 		rd_inst = debrid_function()
 		rd_inst.add_uncached_torrent(url, pack=pack)
 

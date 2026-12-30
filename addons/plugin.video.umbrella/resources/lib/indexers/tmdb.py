@@ -79,11 +79,8 @@ class TMDb:
 			return None
 
 	def get_request(self, url):
-		try:
-			try: response = session.get(url, timeout=20)
-			except requests.exceptions.SSLError:
-				response = session.get(url, verify=False, timeout=20)
-		except requests.exceptions.ConnectionError:
+		try: response = session.get(url, timeout=20)
+		except requests.exceptions.RequestException: # includes certificate errors and read timeouts, never retried unverified
 			notification(message=32024)
 			from resources.lib.modules import log_utils
 			log_utils.error()
