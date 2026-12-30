@@ -8,6 +8,7 @@
 from resources.lib.modules.lazy_network import requests, LazySession
 import re
 import time
+from threading import Lock
 from resources.lib.modules import control
 from resources.lib.modules import log_utils
 from resources.lib.database import mdbsync
@@ -113,7 +114,17 @@ class _MDBListSession(LazySession):
 		if remaining:
 			log_utils.log('MDBList request skipped, rate limited for another %ds: %s' % (remaining, url.split('?')[0]), level=log_utils.LOGDEBUG)
 			raise MDBListRateLimited('MDBList rate limited for another %ds' % remaining)
+		global _mdblist_token
+		# This module can outlive the token it was imported with. Adopt the stored token when it
+		# changes; not on every call, as the settings snapshot briefly lags a refresh made here.
+		stored = getSetting('mdblist.token')
+		if stored and stored != _mdblist_token:
+			_mdblist_token = stored
+			self._ready().headers['Authorization'] = 'Bearer %s' % stored
+		sent = self._ready().headers.get('Authorization')
 		response = getattr(self._ready(), method)(url, *args, **kwargs)
+		if response.status_code == 401 and sent and _refresh_token(sent):
+			response = getattr(self._ready(), method)(url, *args, **kwargs)
 		if response.status_code == 429:
 			_start_rate_limit(response, url)
 			raise MDBListRateLimited('MDBList returned 429 (rate limited)')
@@ -130,6 +141,7 @@ class _MDBListSession(LazySession):
 		return self._ready()
 
 
+_refresh_lock = Lock()
 session = _MDBListSession(_RETRY, ('https://api.mdblist.com',))
 _mdblist_token = getSetting('mdblist.token')
 if _mdblist_token:
@@ -486,13 +498,13 @@ def sync_dropped(activities=None, forced=False):
 def manager(name, imdb=None, tvdb=None, tmdb=None, watched=None, season=None, episode=None, tvshow=False):
     lists = []
     try:
-        if season: season = int(season)
-        if episode: episode = int(episode)
-        if episode:
+        season = int(season) if season not in (None, '', 'None') else None
+        episode = int(episode) if episode not in (None, '', 'None') else None
+        if episode is not None:
             content_type = 'episode'
-        elif season:
+        elif season is not None: # season 0 (Specials) included
             content_type = 'season'
-        elif tvshow or (tvdb and tvdb != 'None'):
+        elif tvshow or tvdb not in (None, '', 'None', '0'):
             content_type = 'tvshow'
         else:
             content_type = 'movie'
@@ -633,20 +645,14 @@ def sync_watch_list(activities=None, forced=False):
     try:
         link = f"{mdblist_baseurl}/watchlist/items"
         if forced:
-            items = get_mdb_list_as_json(link,'movie')
-            mdbsync.insert_watch_list(items, 'movies_watchlist')
-            items = get_mdb_list_as_json(link, 'tvshow')
-            mdbsync.insert_watch_list(items, 'shows_watchlist')
+            _replace_watchlists(link)
         else:
             db_last_watchList = mdbsync.last_sync('last_watchlisted_at')
             watchListActivity = getWatchListedActivity(activities)
             if watchListActivity - db_last_watchList >= 60: # do not sync unless 1 min difference or more
                 log_utils.log('Mdb Watch List Sync Update...(local db latest "watchlist_at" = %s, mdblist api latest "watchlisted_at" = %s)' % \
                                     (str(db_last_watchList), str(watchListActivity)), __name__, log_utils.LOGINFO)
-                items = get_mdb_list_as_json(link,'movie')
-                mdbsync.insert_watch_list(items, 'movies_watchlist')
-                items = get_mdb_list_as_json(link, 'tvshow')
-                mdbsync.insert_watch_list(items, 'shows_watchlist')
+                _replace_watchlists(link)
     except: log_utils.error()
 
 def get_mdb_collection_as_json(url, listKind):
@@ -658,8 +664,8 @@ def get_mdb_collection_as_json(url, listKind):
         current_url = base_url
         while current_url:
             response = session.get(current_url, timeout=_TIMEOUT)
-            if isinstance(response, dict):
-                log_utils.log(response.error, level=log_utils.LOGDEBUG)
+            if response.status_code != 200: # an error body would read as an empty collection
+                log_utils.log('MDBList collection request failed: status=%s' % response.status_code, level=log_utils.LOGWARNING)
                 return None
             data = response.json()
             all_raw.extend(data.get(key) or [])
@@ -743,17 +749,21 @@ def removeDroppedItems(imdb_list):
             control.notification(title='MDBList', message='Error: %s' % response.text)
     except: log_utils.error()
 
-def get_mdb_list_as_json(url, listKind):
+def _replace_watchlists(url):
+    """Fetch the watchlist once and replace both tables, or neither if the request fails."""
     response = session.get(url, timeout=_TIMEOUT)
-    if isinstance(response, dict):
-        log_utils.log(response.error, level=log_utils.LOGDEBUG)
-        return None
+    if response.status_code != 200:
+        log_utils.log('MDBList watchlist request failed: status=%s' % response.status_code, level=log_utils.LOGWARNING)
+        return
+    data = response.json()
+    movies, shows = _watchlist_items(data.get('movies')), _watchlist_items(data.get('shows'))
+    mdbsync.insert_watch_list(movies, 'movies_watchlist')
+    mdbsync.insert_watch_list(shows, 'shows_watchlist')
+
+def _watchlist_items(raw):
     items = []
     items_append = items.append
-    jsonResponse = response.json()
-    if listKind == 'movie': jsonResponse = jsonResponse.get('movies')
-    elif listKind == 'tvshow': jsonResponse = jsonResponse.get('shows')
-    for i in jsonResponse:
+    for i in raw or []:
         item = {}
         item['label'] = i.get('title')
         item['rank'] = i.get('rank')
@@ -906,12 +916,18 @@ def mdblistRevoke(fromSettings=0):
 	finally:
 		if fromSettings: control.openSettings('5.4', 'plugin.video.umbrella')
 
-def _refresh_token():
+def _refresh_token(sent=None):
+	"""sent is the Authorization header that was rejected, so that parallel requests refresh once."""
+	with _refresh_lock:
+		if sent and session.headers.get('Authorization') != sent: return True
+		return _request_new_token()
+
+def _request_new_token():
 	try:
 		refresh_token = getSetting('mdblist.refresh.token')
 		if not refresh_token:
 			return False
-		resp = session.post(
+		resp = session.raw.post( # raw: a 401 here must not start another refresh
 			'https://api.mdblist.com/oauth/token/',
 			data={'grant_type': 'refresh_token', 'refresh_token': refresh_token, 'client_id': _CLIENT_ID},
 			timeout=_TIMEOUT
@@ -925,6 +941,7 @@ def _refresh_token():
 				if new_refresh:
 					control.setSetting('mdblist.refresh.token', new_refresh)
 				session.headers.update({'Authorization': 'Bearer %s' % access_token})
+				control.make_settings_dict() # so the next refresh does not read the used refresh token
 				log_utils.log('MDBList token refreshed successfully', level=log_utils.LOGDEBUG)
 				return True
 		log_utils.log('MDBList token refresh failed: status=%s body=%r' % (resp.status_code, resp.text[:200]), level=log_utils.LOGDEBUG)
@@ -933,7 +950,7 @@ def _refresh_token():
 		log_utils.error()
 		return False
 
-def get_request(url, post=None, method='GET', _retried=False):
+def get_request(url, post=None, method='GET'):
 	try:
 		full_url = f"{mdblist_baseurl}{url}"
 		import json as _json
@@ -949,9 +966,7 @@ def get_request(url, post=None, method='GET', _retried=False):
 		if response.status_code in (200, 201, 204):
 			try: return response.json()
 			except: return {}
-		if response.status_code == 401 and not _retried:
-			if _refresh_token():
-				return get_request(url, post=post, method=method, _retried=True)
+		if response.status_code == 401: # the session has already tried to refresh the token
 			control.notification(title='MDBList', message='MDBList session expired — please re-authenticate in settings')
 		log_utils.log('MDBList get_request non-2xx: url=%s status=%s body=%r' % (url, response.status_code, response.text[:200]), level=log_utils.LOGDEBUG)
 		return None
@@ -1298,8 +1313,6 @@ def _clear_scrobble_session(media_type, imdb, tmdb, tvdb, season, episode):
 		item = _scrobble_item(media_type, imdb, tmdb, tvdb, season, episode)
 		def _post(path, body):
 			response = session.post('%s%s' % (mdblist_baseurl, path), data=_json.dumps(body), headers=headers, timeout=_TIMEOUT)
-			if response.status_code == 401 and _refresh_token():
-				response = session.post('%s%s' % (mdblist_baseurl, path), data=_json.dumps(body), headers=headers, timeout=_TIMEOUT)
 			return response
 		paused = _post('/scrobble/pause', dict(item, progress=0.0))
 		if paused.status_code not in (200, 201):
@@ -1379,7 +1392,7 @@ def scrobbleReset(imdb, tmdb='', tvdb='', season=None, episode=None, refresh=Fal
 			# When the player already marked it watched, it closed the session before that.
 			_clear_scrobble_session('episode' if is_episode else 'movie', imdb, tmdb, tvdb, season, episode)
 		if completed and not already_watched and (is_episode or season in (None, '', 'None')):
-			result = _post_sync_watched(show_ids=ids, seasons_dict={int(season) if season else 1: [int(episode)]}) if is_episode else _post_sync_watched(movies=[ids])
+			result = _post_sync_watched(show_ids=ids, seasons_dict={int(season) if season not in (None, '', 'None') else 1: [int(episode)]}) if is_episode else _post_sync_watched(movies=[ids])
 			if result is None: return False
 		if clear_local:
 			if is_episode: mdbsync.delete_bookmark(imdb, tvdb or '', season if season is not None else '', episode, tmdb=tmdb)
@@ -1651,7 +1664,7 @@ def markMovieAsNotWatched(imdb):
 def markEpisodeAsWatched(imdb, tvdb, season, episode, tmdb=''):
 	try:
 		result = _post_sync_watched(show_ids={'imdb': imdb, 'tmdb': tmdb, 'tvdb': tvdb},
-			seasons_dict={int(season) if season else 1: [int(episode) if episode else 1]})
+			seasons_dict={int(season) if season not in (None, '', 'None') else 1: [int(episode) if episode else 1]})
 		if result is None:
 			log_utils.log('MDBList markEpisodeAsWatched failed: imdb=%s S%sE%s' %
 				(imdb, season, episode), level=log_utils.LOGDEBUG)
@@ -1674,6 +1687,16 @@ def markEpisodeAsNotWatched(imdb, tvdb, season, episode):
 		return True
 	except: log_utils.error()
 
+def _aired_episode_numbers(tmdb_id, season):
+	"""Episodes that have aired. The sync never removes local rows, so an unaired episode stored
+	as watched would still show as watched on the day it airs."""
+	from resources.lib.database import cache as _cache
+	from resources.lib.indexers import tmdb as _tmdb
+	raw = _cache.get(_tmdb.TVshows().get_season_request, 96, tmdb_id, season)
+	today = time.strftime('%Y-%m-%d', time.gmtime())
+	return [int(ep['episode_number']) for ep in (raw or {}).get('episodes', [])
+		if int(ep.get('episode_number') or 0) > 0 and ep.get('air_date') and ep['air_date'] <= today]
+
 def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 	try:
 		if _post_sync_watched(show_ids={'imdb': imdb, 'tmdb': tmdb, 'tvdb': tvdb}) is None: return False
@@ -1688,11 +1711,12 @@ def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 		if tmdb_id:
 			try:
 				meta = _cache.get(_tmdb.TVshows().get_showSeasons_meta, 96, tmdb_id)
+				rows = []
 				for s_item in (meta or {}).get('seasons', []):
 					sn = int(s_item.get('season_number', 0))
-					ec = int(s_item.get('episode_count', 0))
-					if sn > 0 and ec > 0:
-						mdbsync.upsert_watched_many(episodes=[(imdb, str(tmdb), str(tvdb), sn, en, now) for en in range(1, ec + 1)])
+					if sn > 0 and int(s_item.get('episode_count', 0)) > 0:
+						rows += [(imdb, str(tmdb), str(tvdb), sn, en, now) for en in _aired_episode_numbers(tmdb_id, sn)]
+				mdbsync.upsert_watched_many(episodes=rows)
 			except: pass
 		mdbsync.cache_delete(mdbsync._hash_function(syncTVShows, ()))
 		return True
@@ -1729,9 +1753,7 @@ def markSeasonAsWatched(imdb, tvdb, season, tmdb=''):
 		except: pass
 		if tmdb_id:
 			try:
-				raw = _cache.get(_tmdb.TVshows().get_season_request, 96, tmdb_id, season)
-				numbers = [int(ep.get('episode_number', 0)) for ep in (raw or {}).get('episodes', [])]
-				mdbsync.upsert_watched_many(episodes=[(imdb, str(tmdb), str(tvdb), season, en, now) for en in numbers if en > 0])
+				mdbsync.upsert_watched_many(episodes=[(imdb, str(tmdb), str(tvdb), season, en, now) for en in _aired_episode_numbers(tmdb_id, season)])
 			except: pass
 		mdbsync.cache_delete(mdbsync._hash_function(syncTVShows, ()))
 		return True

@@ -333,8 +333,8 @@ def services_syncs():
 				last_all_ts = traktsync.last_sync('last_all_activity')
 				if all_ts > 0 and all_ts <= last_all_ts:
 					log_utils.log('Trakt Sync: no changes since last sync, skipping all', 1)
-				else:
-					if all_ts > 0: traktsync.insert_service('last_all_activity', all_activity_ts)
+				elif activities:
+					trakt.sync_incomplete = False
 					if not control.monitor.abortRequested():
 						if getSetting('bookmarks') == 'true' and getSetting('scrobble.source') == '1':
 							trakt.sync_playbackProgress(activities)
@@ -349,6 +349,9 @@ def services_syncs():
 						trakt.sync_watch_list(activities)
 						trakt.sync_popular_lists()
 						trakt.sync_trending_lists()
+					# Only after everything ran: recording it first made a failed sync wait for the next account activity.
+					if all_ts > 0 and not trakt.sync_incomplete and not control.monitor.abortRequested():
+						traktsync.insert_service('last_all_activity', all_activity_ts)
 		if control.monitor.abortRequested(): break
 		video_playing = control.condVisibility('Player.HasVideo')
 		if internets and not video_playing and simkl.getSimKLCredentialsInfo():

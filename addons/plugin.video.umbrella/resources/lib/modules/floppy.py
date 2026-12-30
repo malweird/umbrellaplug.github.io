@@ -556,7 +556,7 @@ def scrobbleStart(media_type, title='', tvshowtitle='', year='0', imdb='', tmdb=
 		position_seconds, duration_seconds = _scrobble_seconds(watched_percent, current_time, total_time)
 		body = {'action': 'start', 'media_type': 'movie' if media_type == 'movie' else 'episode', 'ids': ids,
 			'title': title, 'series_title': tvshowtitle,
-			'season_number': int(season) if season else None, 'episode_number': int(episode) if episode else None,
+			'season_number': int(season) if season not in (None, '', 'None') else None, 'episode_number': int(episode) if episode not in (None, '', 'None') else None,
 			'position_seconds': position_seconds, 'duration_seconds': duration_seconds}
 		getFloppy('/scrobble/', post=body, method='POST', silent=True)
 	except: log_utils.error()
@@ -1436,11 +1436,11 @@ def set_status(tmdb='', media_type='movie', status=STATUS_PLANNING):
 
 def manager(name, imdb=None, tvdb=None, tmdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		if episode: content_type = 'episode'
-		elif season: content_type = 'season'
-		elif tvdb and tvdb != 'None': content_type = 'tvshow'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season' # season 0 (Specials) included
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
 		else: content_type = 'movie'
 		media_type = 'movie' if content_type == 'movie' else 'tv'
 		hc = getSetting('highlight.color')

@@ -8,6 +8,7 @@ from datetime import datetime
 from hashlib import md5
 from json import dumps as jsdumps
 import time
+import xbmcaddon as _xbmcaddon
 from threading import Lock
 from resources.lib.modules.lazy_network import requests, LazySession
 from urllib.parse import urljoin, urlsplit, urlunsplit, parse_qsl, urlencode
@@ -26,11 +27,39 @@ read_session = LazySession(dict(total=0), ('https://', 'http://'))
 custom_icon = control.joinPath(control.artPath(), 'icon.png')
 custom_token = getSetting('custom.user.token')
 _reauth_lock = Lock()
-_reauth_failed = False
+_reauth_failed_for = None # the refresh token the server rejected; a new sign-in stores a different one
+_MAX_THROTTLE_RETRIES = 2
+_MAX_THROTTLE_WAIT = 60 # seconds; longer Retry-After windows fail fast instead of blocking callers
 _REAUTH_BUSY_PROP = 'umbrella.custom.reauth.busy'
 _CUSTOM_TOKEN_PROP = 'umbrella.custom.access_token'
 _last_request_time = 0.0
-control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, getSetting('custom.user.token') or '')
+# Seed only when empty: getSetting() reads a snapshot that lags setSetting() by a few
+# seconds, so reseeding on every import could put a just-replaced token back.
+if not control.homeWindow.getProperty(_CUSTOM_TOKEN_PROP):
+	control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, getSetting('custom.user.token') or '')
+
+
+def _fresh_setting(id):
+	"""Read a setting from Kodi itself, past the lagging umbrella_settings snapshot."""
+	try: return _xbmcaddon.Addon().getSetting(id) or getSetting(id)
+	except Exception: return getSetting(id)
+
+
+def _reauth_blocked():
+	"""True while the stored refresh token is still the one that was rejected."""
+	if _reauth_failed_for is None: return False
+	stored_refresh = _fresh_setting('custom.refreshtoken')
+	return not stored_refresh or stored_refresh == _reauth_failed_for
+
+
+def _refresh_race_lost(sent_refresh):
+	"""True when another invoker rotated the tokens after we read the refresh token (see trakt.py)."""
+	stored_refresh = _fresh_setting('custom.refreshtoken')
+	if not stored_refresh or stored_refresh == sent_refresh: return False
+	stored_token = _fresh_setting('custom.user.token')
+	if stored_token: control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, stored_token)
+	log_utils.log('CUSTOM: refresh rejected, but another refresh already stored new tokens; keeping them', level=log_utils.LOGWARNING)
+	return True
 
 
 def customBaseUrl():
@@ -90,7 +119,7 @@ def _custom_read(url, base):
 	return response
 
 
-def getCustom(url, post=None, extended=False, silent=False, reauth_attempts=0, method=None, fast=False):
+def getCustom(url, post=None, extended=False, silent=False, reauth_attempts=0, method=None, fast=False, throttle_attempts=0):
 	# fast=True is for lookups made while a directory is being built: short
 	# timeout, no retries, shared outage cooldown. Syncs and writes keep the
 	# patient retrying transport so a slow server cannot leave watched state stale.
@@ -138,13 +167,17 @@ def getCustom(url, post=None, extended=False, silent=False, reauth_attempts=0, m
 				log_utils.log('CUSTOM: Too many re-auth attempts, stopping to prevent infinite loop', level=log_utils.LOGWARNING)
 				return None
 			success = re_auth(headers)
-			if success: return getCustom(url, post=post, extended=extended, silent=silent, reauth_attempts=reauth_attempts + 1, method=method, fast=fast)
+			if success: return getCustom(url, post=post, extended=extended, silent=silent, reauth_attempts=reauth_attempts + 1, method=method, fast=fast, throttle_attempts=throttle_attempts)
 		elif status_code == '429':
 			if fast: return None
-			if 'Retry-After' in response.headers:
-				throttleTime = response.headers['Retry-After']
-				control.sleep((int(throttleTime) + 1) * 1000)
-				return getCustom(url, post=post, extended=extended, silent=silent, reauth_attempts=reauth_attempts, method=method)
+			try: throttleTime = int(float(response.headers.get('Retry-After', 0)))
+			except (TypeError, ValueError): throttleTime = 0
+			if throttle_attempts >= _MAX_THROTTLE_RETRIES or throttleTime > _MAX_THROTTLE_WAIT:
+				log_utils.log('CUSTOM: 429 rate limited (Retry-After=%ss, attempt %d) - giving up: %s' % (throttleTime, throttle_attempts + 1, url), level=log_utils.LOGWARNING)
+				return None
+			control.sleep((throttleTime + 1) * 1000)
+			if control.monitor.abortRequested(): return None
+			return getCustom(url, post=post, extended=extended, silent=silent, reauth_attempts=reauth_attempts, method=method, throttle_attempts=throttle_attempts + 1)
 		else:
 			response_text = response.text[:300] if hasattr(response, 'text') else str(response)[:300]
 			log_utils.log_force('CUSTOM: request failed url=%s status=%s response=%s' % (url, status_code, response_text), level=log_utils.LOGWARNING)
@@ -185,15 +218,12 @@ def get_all_pages(url, silent=False):
 		while True:
 			page_url = url + sep + 'page=%d&limit=%d' % (page, limit)
 			response = getCustom(page_url, silent=silent)
-			if not response:
-				if page == 1: return None
-				break
+			if not response: return None # callers replace local rows, so a partial list is a failure
 			try:
 				page_results = response.json()
 			except Exception as e:
 				log_utils.log('CUSTOM: get_all_pages JSON decode error on page %d: %s' % (page, str(e)), level=log_utils.LOGWARNING)
-				if page == 1: return None
-				break
+				return None
 			response_data = page_results
 			if isinstance(page_results, dict):
 				# Some endpoints likely wrap results (e.g. {"items": [...], "pagination": {...}}) â€”
@@ -235,40 +265,46 @@ def get_all_pages(url, silent=False):
 #### Auth: OAuth device-code flow (confirmed to match Trakt's own contract) ####
 
 def re_auth(headers):
-	global _reauth_failed
-	if _reauth_failed: return False
+	global _reauth_failed_for
+	if _reauth_blocked(): return False
 	expired_token = headers.get('Authorization', '').replace('Bearer ', '').strip()
 	with _reauth_lock:
-		if _reauth_failed: return False
+		if _reauth_blocked(): return False
 		for _ in range(10):
 			if control.homeWindow.getProperty(_REAUTH_BUSY_PROP) != 'true': break
 			control.sleep(500)
 		current_token = control.homeWindow.getProperty(_CUSTOM_TOKEN_PROP)
 		if current_token and expired_token and current_token != expired_token:
 			return True
+		stored_token = _fresh_setting('custom.user.token')
+		if stored_token and expired_token and stored_token != expired_token:
+			control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, stored_token)
+			return True
 		control.homeWindow.setProperty(_REAUTH_BUSY_PROP, 'true')
 		try:
 			base = customBaseUrl()
 			if not base: return False
 			oauth = urljoin(base + '/', 'oauth/token')
-			opost = {'client_id': customClientID(), 'client_secret': customClientSecret(), 'grant_type': 'refresh_token', 'refresh_token': getSetting('custom.refreshtoken')}
+			opost = {'client_id': customClientID(), 'client_secret': customClientSecret(), 'grant_type': 'refresh_token', 'refresh_token': _fresh_setting('custom.refreshtoken')}
 			log_utils.log('CUSTOM: Re-Authenticating with refresh token', level=log_utils.LOGINFO)
 			response = session.post(url=oauth, data=jsdumps(opost), headers=headers, timeout=20)
 			status_code = str(response.status_code)
+			if status_code == '429' or status_code.startswith('5'): return False # temporary; the tokens may still be good
 			if status_code not in ('401', '403', '405'):
 				try:
 					response_json = response.json()
 				except Exception as e:
 					log_utils.log('CUSTOM: JSON decode error in re_auth: %s' % str(e), level=log_utils.LOGWARNING)
-					_reauth_failed = True
+					_reauth_failed_for = opost['refresh_token']
 					return False
 				if 'access_token' not in response_json:
+					if _refresh_race_lost(opost['refresh_token']): return True
 					log_utils.log('CUSTOM: Please re-authorize your Custom service account: %s : %s' % (status_code, str(response_json)), level=log_utils.LOGWARNING)
 					control.notification(title=getCustomServiceName(), message=33677)
 					_clear_custom_auth_settings()
-					_reauth_failed = True
+					_reauth_failed_for = opost['refresh_token']
 					return False
-				token, refresh = response_json['access_token'], response_json.get('refresh_token', getSetting('custom.refreshtoken'))
+				token, refresh = response_json['access_token'], response_json.get('refresh_token') or opost['refresh_token']
 				expires_from_server = response_json.get('expires_in', 0)
 				expires = str(time.time() + expires_from_server) if expires_from_server else ''
 				control.homeWindow.setProperty('umbrella.updateSettings', 'false')
@@ -283,12 +319,13 @@ def re_auth(headers):
 			else:
 				log_utils.log('CUSTOM: Error while re-authorizing: %s : %s' % (status_code, response.text), level=log_utils.LOGWARNING)
 				if status_code in ('401', '403'):
+					if _refresh_race_lost(opost['refresh_token']): return True
 					control.notification(
 						title=getCustomServiceName(),
 						message='Authorization expired. Please re-authorize in Umbrella settings.',
 						icon=custom_icon)
 					_clear_custom_auth_settings()
-				_reauth_failed = True
+				_reauth_failed_for = opost['refresh_token']
 				return False
 		except Exception as e:
 			log_utils.log('CUSTOM: Exception in re_auth: %s' % str(e), level=log_utils.LOGWARNING)
@@ -304,6 +341,7 @@ def _clear_custom_auth_settings():
 	setSetting('custom.refreshtoken', '')
 	setSetting('custom.token.expires', '')
 	control.homeWindow.setProperty('umbrella.updateSettings', 'true')
+	control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, '')
 
 
 def getCustomDeviceCode():
@@ -359,10 +397,13 @@ def getCustomDeviceToken(deviceCode):
 						progress = int(100) - int(100 * time_passed / expires_in)
 						progressDialog.update(progress, control.progress_line % (verification_url, user_code))
 						control.sleep(max(deviceCode.get('interval', 5), 1) * 1000)
+					elif response.status_code == 429 or response.status_code >= 500:
+						time_passed = time.time() - start
+						control.sleep(max(deviceCode.get('interval', 5), 1) * 1000)
 					else:
 						return response
-				except requests.HTTPError as e:
-					if e.response.status_code != 400: raise e
+				except requests.exceptions.RequestException: # a network blip must not end the sign-in
+					time_passed = time.time() - start
 					control.sleep(max(deviceCode.get('interval', 5), 1) * 1000)
 		finally:
 			progressDialog.close()
@@ -403,8 +444,8 @@ def customAuth(fromSettings=0):
 			control.notification(message='%s Service Authorized Successfully' % getCustomServiceName(), icon=custom_icon)
 			if fromSettings == 1: control.openSettings('14.2', 'plugin.video.umbrella')
 			if not control.yesnoDialog('Do you want to set %s as your service for your watched and unwatched indicators?' % getCustomServiceName(), '', '', 'Indicators', 'No', 'Yes'): return True
-			global _reauth_failed
-			_reauth_failed = False
+			global _reauth_failed_for
+			_reauth_failed_for = None
 			control.homeWindow.setProperty(_REAUTH_BUSY_PROP, '')
 			control.homeWindow.setProperty('umbrella.updateSettings', 'false')
 			control.setSetting('indicators.alt', '4')
@@ -444,8 +485,8 @@ def customRevoke(fromSettings=0):
 			control.setSetting('scrobble.source', '0')
 			control.setSetting('scrobble', 'Local')
 		control.setSetting('custom.markwatched', 'false')
-		global _reauth_failed
-		_reauth_failed = False
+		global _reauth_failed_for
+		_reauth_failed_for = None
 		control.homeWindow.setProperty(_REAUTH_BUSY_PROP, '')
 		control.homeWindow.setProperty(_CUSTOM_TOKEN_PROP, '')
 		if fromSettings == 1:
@@ -730,7 +771,7 @@ def scrobbleStart(media_type, title='', tvshowtitle='', year='0', imdb='', tmdb=
 			post = {'movie': {'title': title, 'year': int(year) if year else 0, 'ids': {'imdb': imdb, 'tmdb': int(tmdb) if tmdb else None}}, 'progress': float(watched_percent)}
 		else:
 			post = {'show': {'title': tvshowtitle or title, 'year': int(year) if year else 0, 'ids': {'tvdb': int(tvdb) if tvdb else None, 'imdb': imdb}},
-					'episode': {'season': int(season) if season else 1, 'number': int(episode) if episode else 1}, 'progress': float(watched_percent)}
+					'episode': {'season': int(season) if season not in (None, '', 'None') else 1, 'number': int(episode) if episode else 1}, 'progress': float(watched_percent)}
 		from resources.lib.modules.episode_mapping import scrobble_payload
 		post = scrobble_payload(post, 'customtrakt', tmdb)
 		getCustom('/scrobble/start', post)
@@ -1090,10 +1131,10 @@ def get_user_watchlist(listType):
 def sync_watch_list(activities=None, forced=False):
 	try:
 		if forced:
-			items = get_user_watchlist('movie')
-			customtraktsync.insert_watch_list(items, 'movies_watchlist')
-			items = get_user_watchlist('tvshow')
-			customtraktsync.insert_watch_list(items, 'shows_watchlist')
+			items = get_all_pages('/sync/watchlist/%s?extended=full' % 'movie', silent=True)
+			if items is not None: customtraktsync.insert_watch_list(items, 'movies_watchlist') # None: keep what we have
+			items = get_all_pages('/sync/watchlist/%s?extended=full' % 'show', silent=True)
+			if items is not None: customtraktsync.insert_watch_list(items, 'shows_watchlist') # None: keep what we have
 	except: log_utils.error()
 
 def get_user_collection(listType):
@@ -1107,10 +1148,10 @@ def get_user_collection(listType):
 def sync_collection(activities=None, forced=False):
 	try:
 		if forced:
-			items = get_user_collection('movie')
-			customtraktsync.insert_collection(items, 'movies_collection')
-			items = get_user_collection('tvshow')
-			customtraktsync.insert_collection(items, 'shows_collection')
+			items = get_all_pages('/sync/collection/%s?extended=full' % 'movie', silent=True)
+			if items is not None: customtraktsync.insert_collection(items, 'movies_collection') # None: keep what we have
+			items = get_all_pages('/sync/collection/%s?extended=full' % 'show', silent=True)
+			if items is not None: customtraktsync.insert_collection(items, 'shows_collection') # None: keep what we have
 	except: log_utils.error()
 
 def sync_dropped(activities=None, forced=False):
@@ -1120,10 +1161,10 @@ def sync_dropped(activities=None, forced=False):
 	# on the periodic forced=True pass tools.py already uses for watchlist/collection.
 	try:
 		if forced:
-			items = get_user_dropped('movie')
-			customtraktsync.insert_dropped(items, 'movies_dropped')
-			items = get_user_dropped('tvshow')
-			customtraktsync.insert_dropped(items, 'shows_dropped')
+			items = get_all_pages('/users/hidden/dropped?type=%s&extended=full' % 'movie', silent=True)
+			if items is not None: customtraktsync.insert_dropped(items, 'movies_dropped') # None: keep what we have
+			items = get_all_pages('/users/hidden/dropped?type=%s&extended=full' % 'show', silent=True)
+			if items is not None: customtraktsync.insert_dropped(items, 'shows_dropped') # None: keep what we have
 	except: log_utils.error()
 
 def force_customSync():
@@ -1307,11 +1348,11 @@ def remove_from_list(list_id, imdb='', tmdb='', tvdb='', media_type='movie'):
 
 def manager(name, imdb=None, tvdb=None, tmdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		if episode: content_type = 'episode'
-		elif season: content_type = 'season'
-		elif tvdb and tvdb != 'None': content_type = 'tvshow'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season' # season 0 (Specials) included
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
 		else: content_type = 'movie'
 		media_type = 'movie' if content_type == 'movie' else 'tvshow'
 		hc = getSetting('highlight.color')

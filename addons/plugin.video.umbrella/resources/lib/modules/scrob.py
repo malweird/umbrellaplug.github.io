@@ -1467,11 +1467,11 @@ def get_lists_containing(tmdb, media_type):
 
 def manager(name, imdb=None, tvdb=None, tmdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		if episode: content_type = 'episode'
-		elif season: content_type = 'season'
-		elif tvshow or (tvdb and tvdb != 'None'): content_type = 'tvshow'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season' # season 0 (Specials) included
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
 		else: content_type = 'movie'
 		media_type = 'movie' if content_type == 'movie' else 'tv'
 		scrob_media_type = 'movie' if content_type == 'movie' else 'series'
