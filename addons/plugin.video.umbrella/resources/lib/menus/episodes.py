@@ -7,7 +7,7 @@
 from datetime import datetime, timedelta
 from json import dumps as jsdumps, loads as jsloads
 import re
-from threading import Thread
+from threading import Lock, Thread
 from urllib.parse import quote_plus, urlencode, parse_qsl, urlparse, urlsplit
 from resources.lib.database import cache, fanarttv_cache, traktsync, customtraktsync, floppysync, scrobsync, punchplaysync
 from resources.lib.database import artwork as customArtwork
@@ -54,7 +54,7 @@ def _episode_unaired(item, now):
 			hms = [int(x) for x in str(airtime).strip().split(':')]
 			if not 2 <= len(hms) <= 3: raise ValueError(airtime)
 			scheduled = datetime(y, m, d, *hms)
-			local_zone = pytz.timezone(tools.localZone())
+			local_zone = tools.localZone()
 			local_air = pytz.timezone(airzone).localize(scheduled).astimezone(local_zone)
 			local_now = local_zone.localize(now)
 			return 'true' if local_air > local_now else ''
@@ -105,6 +105,23 @@ def _unique_mdblist_progress(items):
 			seen.add(key)
 		result.append(item)
 	return result
+
+
+def run_threads(target, items):
+	# Same limit as the other lists; one thread per show swamps small devices and TMDb.
+	items = list(items or [])
+	if not items: return
+	workers = len(items) if getSetting('dev.batch.unlimited') == 'true' else max(int(getSetting('dev.batch.size') or '10'), 1)
+	pending = iter(items)
+	lock = Lock()
+	def work():
+		while not control.monitor.abortRequested():
+			with lock: item = next(pending, pending)
+			if item is pending: return
+			target(item)
+	threads = [Thread(target=work) for _ in range(min(workers, len(items)))]
+	[t.start() for t in threads]
+	[t.join() for t in threads]
 
 
 class Episodes:
@@ -673,11 +690,7 @@ class Episodes:
 					from resources.lib.modules import log_utils
 					log_utils.error()
 
-			threads = []
-			for item in items:
-				threads.append(Thread(target=build_item, args=(item,)))
-			[t.start() for t in threads]
-			[t.join() for t in threads]
+			run_threads(build_item, items)
 			if self.list is None:
 				self.list = []
 			self.list = sorted(self.list, key=lambda k: k.get('paused_at', ''), reverse=True)
@@ -852,7 +865,7 @@ class Episodes:
 						self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=False)
 				elif url == self.mycalendarRecent_link:
 					if self.list:
-						self.list = [i for i in self.list if int(re.sub(r'[^0-9]', '', str(i['premiered']).split('T')[0])) <= int(re.sub(r'[^0-9]', '', str(self.today_date)))]
+						self.list = [i for i in self.list if self._has_aired(i['premiered'])]
 						for i in range(len(self.list)): self.list[i]['calendar_recent'] = True
 						self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=True)
 			elif isTraktHistory:
@@ -872,7 +885,7 @@ class Episodes:
 							result.append(i)
 					self.list = result
 			elif self.tvmaze_link in url and url == self.added_link:
-				urls = [i['url'] for i in self.calendars(idx=False)][:5]
+				urls = [i['url'] for i in self.calendars(create_directory=False)][:5]
 				self.list = []
 				for url in urls: self.list += cache.get(self.tvmaze_list, 720, url, True)
 			elif self.tvmaze_link in url:
@@ -894,7 +907,8 @@ class Episodes:
 						str(next_page), quote_plus(folderName))
 					hasNext = True
 				except: pass
-			for i in range(len(self.list)): self.list[i]['next'] = next_url
+			if not isTraktHistory: # history already carries the next page built by trakt_list()
+				for i in range(len(self.list)): self.list[i]['next'] = next_url
 			self.episodeDirectory(self.list, unfinished=False, next=hasNext, folderName=folderName)
 			return self.list
 		except:
@@ -981,18 +995,18 @@ class Episodes:
 		control.homeWindow.setProperty('umbrella.mdb.build_started', str(time()))
 		try:
 			activities = mdblist.getActivities()
-			if mdblist.getWatchedActivity(activities) > cache.timeout(self.mdblist_progress_list, url, self.mdblist_directProgressScrape):
+			if mdblist.getWatchedActivity(activities) > cache.timeout(self.mdblist_progress_list, 'mdbprogress', self.mdblist_directProgressScrape):
 				# The progress list is reconstructed from mdbsync's local episode rows.
 				# Pull remote changes before rebuilding that cache.
 				mdblist.sync_watchedProgress(activities)
-				self.list = cache.get_coalesced(self.mdblist_progress_list, 0, url, self.mdblist_directProgressScrape)
+				self.list = cache.get_coalesced(self.mdblist_progress_list, 0, 'mdbprogress', self.mdblist_directProgressScrape)
 			else:
-				self.list = cache.get_coalesced(self.mdblist_progress_list, self.mdblist_hours, url, self.mdblist_directProgressScrape)
+				self.list = cache.get_coalesced(self.mdblist_progress_list, self.mdblist_hours, 'mdbprogress', self.mdblist_directProgressScrape)
 			# Progress rows cached before air-schedule enrichment do not contain the
 			# fields needed by the Air Information label. Rebuild those rows once.
 			if self.list and any(not i.get('airinfo_enriched') for i in self.list):
-				cache.remove(self.mdblist_progress_list, url, self.mdblist_directProgressScrape)
-				self.list = cache.get_coalesced(self.mdblist_progress_list, 0, url, self.mdblist_directProgressScrape)
+				cache.remove(self.mdblist_progress_list, 'mdbprogress', self.mdblist_directProgressScrape)
+				self.list = cache.get_coalesced(self.mdblist_progress_list, 0, 'mdbprogress', self.mdblist_directProgressScrape)
 			from resources.lib.modules import log_utils
 			from sys import argv
 			self.list = _unique_mdblist_progress(self.list)
@@ -1221,7 +1235,7 @@ class Episodes:
 			items = cache.get(self.mdblist_calendar_items, 1, 33, recent_start)
 			self.list = self.trakt_episodes_list('mdblistcalendarrecent', self.trakt_user, self.lang, items=items)
 			if self.list:
-				self.list = [i for i in self.list if int(re.sub(r'[^0-9]', '', str(i['premiered']).split('T')[0])) <= int(re.sub(r'[^0-9]', '', str(self.today_date)))]
+				self.list = [i for i in self.list if self._has_aired(i['premiered'])]
 				for i in range(len(self.list)): self.list[i]['calendar_recent'] = True
 				self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=True)
 			if self.list is None: self.list = []
@@ -1330,6 +1344,7 @@ class Episodes:
 				watched_set = i.get('watched_set', set())
 				try:
 					tmdb_id = i.get('tmdb', '')
+					tmdb_result = None
 					if not tmdb_id:
 						tmdb_result = cache.get(tmdb_indexer().IdLookup, 96, imdb_id, '')
 						tmdb_id = str(tmdb_result.get('id')) if tmdb_result else ''
@@ -1390,11 +1405,7 @@ class Episodes:
 					from resources.lib.modules import log_utils
 					log_utils.error()
 
-			threads = []
-			for i in items:
-				threads.append(Thread(target=items_list, args=(i,)))
-			[t.start() for t in threads]
-			[t.join() for t in threads]
+			run_threads(items_list, items)
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error()
@@ -1672,11 +1683,13 @@ class Episodes:
 			if not episodes: return self.list
 			shows = {}
 			for (show_imdb, show_tmdb, show_tvdb, season, episode) in episodes:
-				shows.setdefault(show_imdb, {'imdb': show_imdb, 'tmdb': show_tmdb, 'tvdb': show_tvdb, 'watched_set': set()})
-				shows[show_imdb]['watched_set'].add((int(season), int(episode)))
+				key = show_tmdb or show_imdb or show_tvdb # the imdb id can be missing
+				shows.setdefault(key, {'imdb': show_imdb, 'tmdb': show_tmdb, 'tvdb': show_tvdb, 'watched_set': set()})
+				shows[key]['watched_set'].add((int(season), int(episode)))
 			try:
 				for (show_imdb, show_tmdb, show_tvdb, last_watched_at) in floppysync.get_watched_shows():
-					if show_imdb in shows: shows[show_imdb]['lastplayed'] = last_watched_at
+					key = show_tmdb or show_imdb or show_tvdb
+					if key in shows: shows[key]['lastplayed'] = last_watched_at
 			except: pass
 			items = list(shows.values())
 			if not items: return self.list
@@ -2232,7 +2245,7 @@ class Episodes:
 			items = cache.get(self.custom_calendar_items, 1, 'shows', 33, recent_start)
 			self.list = self.trakt_episodes_list('customcalendarrecent', self.trakt_user, self.lang, items=items)
 			if self.list:
-				self.list = [i for i in self.list if int(re.sub(r'[^0-9]', '', str(i['premiered']).split('T')[0])) <= int(re.sub(r'[^0-9]', '', str(self.today_date)))]
+				self.list = [i for i in self.list if self._has_aired(i['premiered'])]
 				for i in range(len(self.list)): self.list[i]['calendar_recent'] = True
 				self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=True)
 			if self.list is None: self.list = []
@@ -2284,30 +2297,38 @@ class Episodes:
 				control.hide()
 				if self.notifications: control.notification(title=32326, message=33049)
 
+	def _has_aired(self, premiered):
+		# 'premiered' is UTC here while today_date is local: an evening episode can carry tomorrow's date.
+		premiered = str(premiered)
+		if premiered[:10] <= str(self.today_date)[:10]: return True
+		return 'T' in premiered and premiered[:19] <= datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S')
+
 	def sort(self, type='shows'):
 		try:
 			if not self.list: return
 			attribute = int(getSetting('sort.%s.type' % type))
 			reverse = int(getSetting('sort.%s.order' % type)) == 1
-			if attribute == 0: reverse = False # Sorting Order is not enabled when sort method is "Default"
+			if attribute == 0:
+				if type == 'progress': attribute, reverse = 6, True # rows arrive in thread order; same default as the show progress menu
+				else: reverse = False # Sorting Order is not enabled when sort method is "Default"
 			if attribute > 0:
 				if attribute == 1:
 					try: self.list = sorted(self.list, key=lambda k: re.sub(r'(^the |^a |^an )', '', k['tvshowtitle'].lower()), reverse=reverse)
 					except: self.list = sorted(self.list, key=lambda k: k['title'].lower(), reverse=reverse)
-				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k['rating']), reverse=reverse)
-				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(k['votes'].replace(',', '')), reverse=reverse)
+				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k.get('rating') or 0), reverse=reverse)
+				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(str(k.get('votes') or 0).replace(',', '')), reverse=reverse)
 				elif attribute == 4:
 					for i in range(len(self.list)):
 						if 'premiered' not in self.list[i]: self.list[i]['premiered'] = ''
-					self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: str(k.get('premiered') or ''), reverse=reverse)
 				elif attribute == 5:
 					for i in range(len(self.list)):
 						if 'added' not in self.list[i]: self.list[i]['added'] = ''
-					self.list = sorted(self.list, key=lambda k: k['added'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: k.get('added') or '', reverse=reverse)
 				elif attribute == 6:
 					for i in range(len(self.list)):
 						if 'lastplayed' not in self.list[i]: self.list[i]['lastplayed'] = ''
-					self.list = sorted(self.list, key=lambda k: k['lastplayed'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: k.get('lastplayed') or '', reverse=reverse)
 			elif reverse:
 				self.list = list(reversed(self.list))
 		except:
@@ -2477,7 +2498,7 @@ class Episodes:
 			if not tmdb and (imdb or tvdb):
 				try:
 					result = cache.get(tmdb_indexer().IdLookup, 96, imdb, tvdb)
-					values['tmdb'] = str(result.get('id', '')) if result.get('id') else ''
+					tmdb = values['tmdb'] = str(result.get('id', '')) if result.get('id') else ''
 				except: pass
 			try:
 				showSeasons = cache.get(tmdb_indexer().get_showSeasons_meta, 96, tmdb)
@@ -2587,7 +2608,7 @@ class Episodes:
 			next = url.replace('?' + urlparse(url).query, '') + '?' + q
 			next = next + '&folderName=%s' % quote_plus(folderName)
 		except: next = ''
-		for item in items:
+		for item in (items or []):
 			try:
 				if 'show' not in item or 'episode' not in item: continue
 				title = item['episode']['title']
@@ -2653,12 +2674,13 @@ class Episodes:
 	def trakt_episodes_list(self, url, user, lang, items=None, direct=True):
 		self.list = []
 		folderName=''
-		if not items: items = self.trakt_list(url, user, folderName)
+		if items is None and url.startswith('http'): items = self.trakt_list(url, user, folderName)
+		items = items or []
 		def items_list(i):
 			values = i
 			tmdb, tvdb = i['tmdb'], i['tvdb']
 			try:
-				itemyear = tmdb_indexer().get_showSeasons_meta(tmdb)
+				itemyear = cache.get(tmdb_indexer().get_showSeasons_meta, 96, tmdb) or {}
 				seasonEpisodes = tmdb_indexer().get_seasonEpisodes_meta_checked(tmdb, i['season'])
 				if not seasonEpisodes:
 					from resources.lib.modules import log_utils
@@ -2692,12 +2714,7 @@ class Episodes:
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error()
-		threads = []
-		append = threads.append
-		for i in items:
-			append(Thread(target=items_list, args=(i,)))
-		[i.start() for i in threads]
-		[i.join() for i in threads]
+		run_threads(items_list, items)
 		return self.list
 
 	def getFavoriteEpisodes(self, create_directory=True, folderName=''):
@@ -2708,7 +2725,7 @@ class Episodes:
 			values = i[3]
 			tmdb, tvdb = i[3].get('tmdb'), i[3].get('tvdb')
 			try:
-				itemyear = tmdb_indexer().get_showSeasons_meta(tmdb)
+				itemyear = cache.get(tmdb_indexer().get_showSeasons_meta, 96, tmdb) or {}
 				seasonEpisodes = tmdb_indexer().get_seasonEpisodes_meta_checked(tmdb, i[3].get('season'))
 				if not seasonEpisodes: return
 				try: episode_meta = [x for x in seasonEpisodes.get('episodes') if int(x.get('episode')) == int(i[3].get('episode'))][0] # to pull just the episode meta we need
@@ -2735,12 +2752,7 @@ class Episodes:
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error()
-		threads = []
-		append = threads.append
-		for i in items:
-			append(Thread(target=items_list, args=(i,)))
-		[i.start() for i in threads]
-		[i.join() for i in threads]
+		run_threads(items_list, items)
 		if self.list is None: self.list = []
 		if create_directory: self.episodeDirectory(self.list, folderName=folderName)
 		return self.list
@@ -2881,7 +2893,7 @@ class Episodes:
 			if not tmdb and (imdb or tvdb):
 				try:
 					result = cache.get(tmdb_indexer().IdLookup, 96, imdb, tvdb)
-					values['tmdb'] = str(result.get('id', '')) if result.get('id') else ''
+					tmdb = values['tmdb'] = str(result.get('id', '')) if result.get('id') else ''
 				except:
 					if getSetting('debug.level') == '1':
 						from resources.lib.modules import log_utils
@@ -3106,8 +3118,9 @@ class Episodes:
 		trailerMenu = getLS(40431)
 		from resources.lib.modules import favourites
 		favoriteItems = favourites.getFavourites(content='episode')
-		favoriteItems = [(x[0]) for x in favoriteItems]
+		favoriteItems = {(str(x[3].get('imdb') or x[3].get('tvdb') or ''), str(x[1]), str(x[2])) for x in favoriteItems}
 		if playlist: listitems = [] ; append = listitems.append
+		bookmarks = Bookmarks()
 		for i in items:
 			try:
 
@@ -3253,7 +3266,7 @@ class Episodes:
 				except Exception:
 					pass
 				try:
-					show_custom = customArtwork.fetch_show(imdb, tvdb)
+					show_custom = customArtwork.fetch_show(imdb, tmdb, tvdb)
 				except Exception:
 					pass
 				if ep_custom or show_custom:
@@ -3327,7 +3340,7 @@ class Episodes:
 				cm.append((queueMenu, 'RunPlugin(%s?action=playlist_QueueItem&name=%s)' % (sysaddon, syslabelProgress)))
 				cm.append((addToLibrary, 'RunPlugin(%s?action=library_tvshowToLibrary&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&tvdb=%s)' % (sysaddon, systvshowtitle, year, imdb, tmdb, tvdb)))
 				if favoriteItems:
-					if (imdb+str(season)+str(episode)) in favoriteItems:
+					if (str(imdb or tvdb or ''), str(season), str(episode)) in favoriteItems:
 						cm.append((removeFromFavourites, 'RunPlugin(%s?action=remove_favorite&meta=%s&content=%s)' % (sysaddon, sysmeta, 'episode')))
 					else:
 						cm.append((addToFavourites, 'RunPlugin(%s?action=add_favorite_episode&meta=%s&content=%s)' % (sysaddon, sysmeta, 'episode')))
@@ -3361,7 +3374,7 @@ class Episodes:
 				cm.append(('[COLOR %s]Umbrella Settings[/COLOR]' % self.highlight_color, 'RunPlugin(%s?action=tools_openSettings)' % sysaddon))
 ####################################
 				if trailer: meta.update({'trailer': trailer}) # removed temp so it's not passed to CM items, only infoLabels for skin
-				else: meta.update({'trailer': '%s?action=play_Trailer&type=%s&name=%s&year=%s&imdb=%s' % (sysaddon, 'show', syslabelProgress, year, imdb)})
+				else: meta.update({'trailer': '%s?action=play_Trailer&type=%s&name=%s&year=%s&imdb=%s' % (sysaddon, 'show', systvshowtitle, year, imdb)})
 				item = control.item(label=labelProgress, offscreen=True)
 				#if 'castandart' in i: item.setCast(i['castandart'])
 				if 'castandart' in i: meta.update({"cast": ['castandart']}) #changed for kodi20 setinfo method
@@ -3406,7 +3419,7 @@ class Episodes:
 				blabel = tvshowtitle + ' S%02dE%02d' % (int(season), int(episode))
 				if not i.get('unaired') == 'true':
 					if not runtime: runtime = 2700
-					resumetime = Bookmarks().get(name=blabel, imdb=imdb, tmdb=tmdb, tvdb=tvdb, season=season, episode=episode, year=str(year), runtime=runtime, ck=True)
+					resumetime = bookmarks.get(name=blabel, imdb=imdb, tmdb=tmdb, tvdb=tvdb, season=season, episode=episode, year=str(year), runtime=runtime, ck=True)
 					# item.setProperty('TotalTime', str(runtime)) # Adding this property causes the Kodi bookmark CM items to be added
 					#item.setProperty('ResumeTime', str(resumetime))
 					try: item.setProperty('WatchedProgress', str(int(float(resumetime) / float(runtime) * 100))) # resumetime and runtime are both in minutes
@@ -3494,7 +3507,7 @@ class Episodes:
 				elif artPath: poster = control.joinPath(artPath, i['image'])
 				else: poster = addonThumb
 				icon = i.get('icon', '') or 'DefaultFolder.png'
-				if not icon.startswith('Default'): icon = control.joinPath(self.artPath, icon)
+				if artPath and not icon.startswith('Default'): icon = control.joinPath(artPath, icon)
 				url = 'plugin://plugin.video.umbrella/?action=%s' % i['action']
 				try: url += '&url=%s' % quote_plus(i['url'])
 				except: pass

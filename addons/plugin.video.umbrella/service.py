@@ -89,6 +89,7 @@ class SettingsMonitor(control.monitor_class):
 
 		try:
 			window.clearProperty('umbrella_settings') # Kodi callback when the addon settings are changed
+			control.make_settings_dict() # everything below reads the settings
 		except Exception:
 			control.log('[ plugin.video.umbrella ]  Exception clearing settings property...', LOGDEBUG)
 
@@ -190,9 +191,9 @@ class AddonCheckUpdate:
 			import requests
 			local_version = control.getUmbrellaVersion() # 5 char max so pre-releases do try to compare more chars than github version 6.5.941
 			if len(local_version) > 6: #test version
-				repo_xml = requests.get('https://raw.githubusercontent.com/umbrellakodi/umbrellakodi.github.io/master/matrix/plugin.video.umbrella/addon.xml')
+				repo_xml = requests.get('https://raw.githubusercontent.com/umbrellakodi/umbrellakodi.github.io/master/matrix/plugin.video.umbrella/addon.xml', timeout=20)
 			else:
-				repo_xml = requests.get('https://raw.githubusercontent.com/umbrellaplug/umbrellaplug.github.io/master/matrix/plugin.video.umbrella/addon.xml')
+				repo_xml = requests.get('https://raw.githubusercontent.com/umbrellaplug/umbrellaplug.github.io/master/matrix/plugin.video.umbrella/addon.xml', timeout=20)
 			if not repo_xml.status_code == 200:
 				return control.log('[ plugin.video.umbrella ]  Could not connect to remote repo XML: status code = %s' % repo_xml.status_code, LOGINFO)
 			repo_version = re.findall(r'<addon id=\"plugin.video.umbrella\".+version=\"(\d*.\d*.\d*)\"', repo_xml.text)[0]
@@ -208,7 +209,7 @@ class AddonCheckUpdate:
 						continue
 				return False
 			if check_version_numbers(local_version, repo_version):
-				while control.condVisibility('Library.IsScanningVideo'):
+				while control.condVisibility('Library.IsScanningVideo') and not control.monitor.abortRequested():
 					control.sleep(10000)
 				control.log('[ plugin.video.umbrella ]  A newer version is available. Installed Version: v%s, Repo Version: v%s' % (local_version, repo_version), LOGINFO)
 				control.notification(message=control.lang(35523) % repo_version)

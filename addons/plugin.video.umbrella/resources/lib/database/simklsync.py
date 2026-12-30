@@ -33,11 +33,11 @@ def fetch_bookmarks(imdb, tmdb='', tvdb='', season=None, episode=None, ret_all=N
 		if ret_all:
 			if ret_type == 'movies':
 				match = dbcur.execute('''SELECT * FROM bookmarks WHERE (tvshowtitle='')''').fetchall()
-				progress = [{'title': i[1], 'resume_id': i[2], 'imdb': i[3], 'tmdb': i[4], 'duration': int(i[11]), 'progress': i[12], 'paused_at': i[13]} for i in match]
+				progress = [{'title': i[1], 'resume_id': i[2], 'imdb': i[3], 'tmdb': i[4], 'duration': int(i[11]) if i[11] else 0, 'progress': i[12], 'paused_at': i[13]} for i in match]
 			else:
 				match = dbcur.execute('''SELECT * FROM bookmarks WHERE NOT (tvshowtitle='')''').fetchall()
 				progress = [{'tvshowtitle': i[0], 'title': i[1], 'resume_id': i[2], 'imdb': i[3], 'tmdb': i[4], 'tvdb': i[5], 'season': int(i[6]), 'episode': int(i[7]), 'genre': i[8], 'mpaa': i[9],
-									'studio': i[10], 'duration': int(i[11]), 'progress': i[12], 'paused_at': i[13]} for i in match]
+									'studio': i[10], 'duration': int(i[11]) if i[11] else 0, 'progress': i[12], 'paused_at': i[13]} for i in match]
 			from resources.lib.modules.playback_progress import has_resume_progress
 			progress = [i for i in progress if has_resume_progress(i['progress'])]
 		else:
@@ -94,8 +94,8 @@ def fetch_bookmarks(imdb, tmdb='', tvdb='', season=None, episode=None, ret_all=N
 										log_utils.log('Getting resume from database tmdb+season+episode. Match: %s' % (str(match)), 1)
 									else: progress = match[12]
 								except:
-									try: # Priority 6 — season+episode only, no ID guard (all IDs may be absent from Simkl /sync/playback; table has at most 1 active episode)
-										match = dbcur.execute('''SELECT * FROM bookmarks WHERE (season=? AND episode=? AND NOT percent_played='0' AND NOT percent_played='')''', (_season, _episode)).fetchone()
+									try: # Priority 6 — season+episode only, for a row stored without any id; a row that has ids belongs to another show
+										match = dbcur.execute('''SELECT * FROM bookmarks WHERE (season=? AND episode=? AND imdb IN ('', 'None') AND tmdb IN ('', 'None') AND tvdb IN ('', 'None') AND NOT percent_played='0' AND NOT percent_played='')''', (_season, _episode)).fetchone()
 										if ret_type == 'resume_info':
 											progress = (match[0], match[2])
 											log_utils.log('Getting resume from database season+episode only. Match: %s' % (str(match)), 1)
@@ -417,7 +417,7 @@ def insert_hold(items, table, new_sync=True):
 		try: dbcon.close()
 		except: pass
 
-def remove_hold_item(tvdb):
+def remove_hold_item(imdb):
 	try:
 		dbcon = get_connection()
 		dbcur = get_connection_cursor(dbcon)
@@ -430,12 +430,12 @@ def remove_hold_item(tvdb):
 			return
 
 		try:
-			dbcur.execute('''DELETE FROM %s WHERE %s=?;''' % (table, 'tvdb'), (tvdb,))
+			dbcur.execute('''DELETE FROM shows_hold WHERE imdb=? AND NOT imdb='';''', (imdb,))
 		except:
 			
 			log_utils.error()
 		timestamp = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
-		dbcur.execute('''INSERT OR REPLACE INTO service Values (?, ?)''', ('last_plantowatch_at', timestamp))
+		dbcur.execute('''INSERT OR REPLACE INTO service Values (?, ?)''', ('last_hold_at', timestamp))
 		dbcur.connection.commit()
 	except:
 		
@@ -915,10 +915,13 @@ def replace_watchlists(response):
 		dbcon.execute('CREATE TABLE IF NOT EXISTS service (setting TEXT, value TEXT, UNIQUE(setting))')
 		stamp = datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z')
 		for table, rows in buckets.items():
-			extra = ', last_watched_at TEXT' if table.endswith('_completed') else ''
+			extra = ', last_watched_at TEXT' if table.endswith('_completed') or table == 'shows_watching' else ''
 			dbcon.execute('CREATE TABLE IF NOT EXISTS %s (title TEXT, year TEXT, premiered TEXT, imdb TEXT, tmdb TEXT, tvdb TEXT, simkl TEXT, rating FLOAT, votes INTEGER, listed_at TEXT%s, UNIQUE(imdb, tmdb, tvdb, simkl))' % (table, extra))
 			columns = 'title, year, premiered, imdb, tmdb, tvdb, simkl, rating, votes, listed_at'
 			has_watched = any(col[1] == 'last_watched_at' for col in dbcon.execute('PRAGMA table_info(%s)' % table))
+			if table == 'shows_watching' and not has_watched: # created by an older build without the column fetch_watching() reads
+				dbcon.execute('ALTER TABLE shows_watching ADD COLUMN last_watched_at TEXT')
+				has_watched = True
 			if has_watched: columns += ', last_watched_at'
 			dbcon.execute('DELETE FROM %s' % table)
 			for row in rows:

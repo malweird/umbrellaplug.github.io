@@ -53,7 +53,7 @@ class Premiumize:
 		self.patterns = []
 		self.token = getSetting('premiumizetoken')
 		self.headers = {'User-Agent': 'Umbrella for Kodi', 'Authorization': 'Bearer %s' % self.token}
-		self.server_notifications = getSetting('premiumize.server.notifications')
+		self.server_notifications = getSetting('premiumize.server.notifications') == 'true'
 		self.store_to_cloud = getSetting('premiumize.saveToCloud') == 'true'
 		self.highlightColor = control.setting('highlight.color')
 
@@ -265,7 +265,7 @@ class Premiumize:
 
 	def add_uncached_torrent(self, magnet_url, pack=False):
 		def _transfer_info(transfer_id):
-			info = self.list_transfer()
+			info = self.list_transfer() or {}
 			if 'status' in info and info['status'] == 'success':
 				for item in info['transfers']:
 					if item['id'] == transfer_id: return item
@@ -305,12 +305,16 @@ class Premiumize:
 			else:
 				self.progressDialog = control.progressDialog
 				self.progressDialog.create(getLS(40018), line % (line1, line2, line3))
-		while not transfer_info['status'] == 'seeding':
+		missed = 0
+		while transfer_info.get('status') not in ('seeding', 'finished'):
 			control.sleep(1000 * interval)
-			transfer_info = _transfer_info(transfer_id)
-			line3 = transfer_info['message']
+			latest = _transfer_info(transfer_id)
+			missed = 0 if latest else missed + 1
+			if missed >= 6: return _return_failed() # gone from the account, not just one failed poll
+			transfer_info = latest or transfer_info
+			line3 = transfer_info.get('message') or ''
 			if show_popup:
-				self.progressDialog.update(int(float(transfer_info['progress']) * 100), line % (line1, line2, line3))
+				self.progressDialog.update(int(float(transfer_info.get('progress') or 0) * 100), line % (line1, line2, line3))
 			if control.monitor.abortRequested(): return sysexit()
 			if show_popup:
 				try:
@@ -322,7 +326,7 @@ class Premiumize:
 							control.hide()
 							return False
 				except: pass
-			if transfer_info.get('status') == 'stalled':
+			if transfer_info.get('status') in ('stalled', 'error', 'deleted', 'banned', 'timeout'):
 				return _return_failed()
 		control.sleep(1000 * interval)
 		if show_popup:
@@ -337,7 +341,7 @@ class Premiumize:
 			media_id = media_id.encode('ascii', errors='ignore').decode('ascii', errors='ignore')
 			media_id = media_id.replace(' ', '')
 			url = '%s?items[]=%s' % (cache_check_url, media_id)
-			result = session.get(url, headers=self.headers)
+			result = session.get(url, headers=self.headers, timeout=20)
 			if any(value in response for value in ('500', '502', '504')):
 				log_utils.log('Premiumize.me Service Unavailable: %s' % response, __name__, log_utils.LOGDEBUG)
 			else: response = response.json()

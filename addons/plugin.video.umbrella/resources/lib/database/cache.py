@@ -433,6 +433,7 @@ def cache_clear_thumbnails():
 			if xbmcvfs.exists(thumbnailsPath + fanart[0]):
 				xbmcvfs.delete(thumbnailsPath + fanart[0])
 			dbcur.execute("DELETE FROM texture WHERE url ='" + addonPath + "/plugin.video.umbrella/fanart.jpg';") #delete the fanart
+		dbcon.commit()
 		dbcon.close()
 		cleared = True
 	except:
@@ -473,7 +474,7 @@ def cache_clear_bookmark(name, year='0'):
 		# idFile = str(idFile.hexdigest())
 		# dbcur.execute("DELETE FROM bookmark WHERE idFile = '%s'" % idFile)
 		years = [str(year), str(int(year)+1), str(int(year)-1)]
-		dbcur.execute('''DELETE FROM bookmark WHERE Name="%s" AND year IN (%s)''' % (name, ','.join(i for i in years)))
+		dbcur.execute('''DELETE FROM bookmark WHERE Name=? AND year IN (?, ?, ?)''', [name] + years)
 		dbcur.connection.commit()
 		control.refresh()
 		control.trigger_widget_refresh()

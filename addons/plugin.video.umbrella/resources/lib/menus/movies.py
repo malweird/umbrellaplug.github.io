@@ -591,8 +591,7 @@ class Movies:
 					values = {}
 					values['title'] = item.get('title', '')
 					values['originaltitle'] = item.get('title', '')
-					try: values['premiered'] = item['release_year']
-					except: values['premiered'] = ''
+					values['premiered'] = str(item.get('release_year') or '')
 					values['year'] = str(item.get('release_year', '')) if item.get('release_year') else ''
 					values['imdb'] = str(item.get('imdb', '')) if item.get('imdb') else ''
 					values['rank'] = item.get('rank')
@@ -613,7 +612,8 @@ class Movies:
 				useNext = True
 			paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
 			total_pages = len(paginated_ids)
-			self.list = paginated_ids[index]
+			if index >= len(paginated_ids) - 1: useNext = False
+			self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 			try:
 				if useNext == False: raise Exception()
 				if int(self.page_limit) != len(self.list): raise Exception()
@@ -753,7 +753,7 @@ class Movies:
 		self.list = []
 		try:
 			url = self.tmdb_recentday
-			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentday_hours, url)
+			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentday_hours, url, 0)
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			self.worker()
@@ -769,7 +769,7 @@ class Movies:
 		self.list = []
 		try:
 			url = self.tmdb_recentweek
-			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentweek_hours, url)
+			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentweek_hours, url, 0)
 			#self.list = tmdb_indexer().tmdb_list(url)
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
@@ -966,7 +966,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1019,7 +1021,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1071,6 +1075,7 @@ class Movies:
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
 					if index >= len(paginated_ids) - 1: useNext = False
 					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1172,7 +1177,8 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 				else:
 					useNext = False
 			try:
@@ -1446,20 +1452,20 @@ class Movies:
 				if attribute == 1:
 					try: self.list = sorted(self.list, key=lambda k: re.sub(r'(^the |^a |^an )', '', k['title'].lower()), reverse=reverse)
 					except: self.list = sorted(self.list, key=lambda k: k['title'].lower(), reverse=reverse)
-				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k['rating']), reverse=reverse)
-				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(str(k['votes']).replace(',', '')), reverse=reverse)
+				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k.get('rating') or 0), reverse=reverse)
+				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(str(k.get('votes') or 0).replace(',', '')), reverse=reverse)
 				elif attribute == 4:
 					for i in range(len(self.list)):
 						if 'premiered' not in self.list[i]: self.list[i]['premiered'] = ''
-					self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: str(k.get('premiered') or ''), reverse=reverse)
 				elif attribute == 5:
 					for i in range(len(self.list)):
 						if 'added' not in self.list[i]: self.list[i]['added'] = ''
-					self.list = sorted(self.list, key=lambda k: k['added'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: k.get('added') or '', reverse=reverse)
 				elif attribute == 6:
 					for i in range(len(self.list)):
 						if 'lastplayed' not in self.list[i]: self.list[i]['lastplayed'] = ''
-					self.list = sorted(self.list, key=lambda k: k['lastplayed'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: k.get('lastplayed') or '', reverse=reverse)
 			elif reverse:
 				self.list = list(reversed(self.list))
 		except:
@@ -1505,9 +1511,9 @@ class Movies:
 			lst = []
 			delete_option = False
 			for (id, term) in sorted(dbcur.fetchall(), key=lambda k: re.sub(r'(^the |^a |^an )', '', k[1].lower()), reverse=False):
-				if term not in str(lst):
+				if term not in lst:
 					delete_option = True
-					navigator.Navigator().addDirectoryItem(term, 'movieSearchterm&name=%s' % term, 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='movies')
+					navigator.Navigator().addDirectoryItem(term, 'movieSearchterm&name=%s' % quote_plus(term), 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='movies')
 					lst += [(term)]
 		except:
 			from resources.lib.modules import log_utils
@@ -1779,7 +1785,7 @@ class Movies:
 		elif decade == '2010-2019':
 			decades = '2010-2019'
 		elif decade == '2020-2029':
-			decades = '2020-2026'
+			decades = '2020-2029'
 		if listType == 'trending':
 			url = self.trakttrending_link +'&genres=%s&years=%s&languages=%s'% (genreslug, decades, filterLang)
 			self.list = cache.get(self.trakt_list,self.trakt_hours, url, self.trakt_user, folderName) #trakt trending with genre
@@ -1889,7 +1895,9 @@ class Movies:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1923,7 +1931,9 @@ class Movies:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1958,7 +1968,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1998,7 +2010,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -2035,7 +2049,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -2278,12 +2294,13 @@ class Movies:
 			self.list = floppysync.fetch_status_list(table)
 			useNext = True
 			if create_directory:
-				self.sort(type='movies.collection' if isCollection else 'movies.watchlist')
+				self.sort(type='movies' if isCollection else 'movies.watchlist')
 				if getSetting('services.paginate.lists') == 'true' and self.list:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 				else:
 					useNext = False
 			try:
@@ -2340,7 +2357,9 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -2447,7 +2466,8 @@ class Movies:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 				else:
 					useNext = False
 			try:
@@ -2740,7 +2760,9 @@ class Movies:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -2774,7 +2796,9 @@ class Movies:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -2808,7 +2832,9 @@ class Movies:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -3050,7 +3076,8 @@ class Movies:
 				useNext = False
 			paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
 			total_pages = len(paginated_ids)
-			self.list = paginated_ids[index]
+			if index >= len(paginated_ids) - 1: useNext = False
+			self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 		try:
 			if useNext == False: raise Exception()
 			if int(q['limit']) != len(self.list): raise Exception()
@@ -3315,10 +3342,9 @@ class Movies:
 				item2 = client.parseDOM(item, 'td', attrs = {'class': 'dvdcell'})
 				for x in item2:
 					title = client.parseDOM(x, 'a')[1]
-					year = datetime.fromtimestamp(time.mktime(item0date)).year
 					imdb = client.parseDOM(x, 'a', ret='href')[2]
 					imdb = imdb[imdb.find('title/')+6: -1]
-					self.list.append({'title': title, 'originaltitle': title, 'year': year, 'imdb': imdb, 'tmdb': '', 'tvdb': '', 'next': next}) # just let super_info() TMDb request provide the meta and pass min to retrieve it
+					self.list.append({'title': title, 'originaltitle': title, 'year': '', 'imdb': imdb, 'tmdb': '', 'tvdb': '', 'next': next}) # just let super_info() TMDb request provide the meta and pass min to retrieve it
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error()
@@ -3337,7 +3363,7 @@ class Movies:
 			else:
 				self.list = jsloads(control.jsonrpc('{"jsonrpc": "2.0", "method": "VideoLibrary.GetMovies", "params": {"sort": {"method": "rating", "order": "descending"}, "filter": {"and":[{"operator": "greaterthan", "field": "rating", "value": "7"}, {"operator": "lessthan", "field": "playcount", "value": "1"}]}, "properties" : ["title", "genre", "uniqueid", "art", "rating", "thumbnail", "playcount", "file"] }, "id": "1"}'))['result']['movies']
 				random.shuffle(self.list)
-				self.list[:50]
+				self.list = self.list[:50]
 				for x in self.list:
 					x['tmdb'] = x.get('uniqueid').get('tmdb')
 					x['imdb'] = x.get('uniqueid').get('imdb')
@@ -3372,6 +3398,8 @@ class Movies:
 			# Score and filter movies
 			self.list = self._calculate_similarity_scores(original_movie, similar_movies)
 			self.list = sorted(self.list, key=lambda x: x['similarscore'], reverse=True)[:50]
+			for x in self.list:
+				x['tmdb'], x['imdb'] = (x.get('uniqueid') or {}).get('tmdb', ''), (x.get('uniqueid') or {}).get('imdb', '')
 			self.worker()
 			if create_directory: self.movieDirectory(self.list, folderName=folderName)
 			return self.list
@@ -3402,7 +3430,7 @@ class Movies:
 			return []
 
 		genre_filter = [{"operator": "is", "field": "genre", "value": genre} for genre in genres]
-		genre_query = '{"jsonrpc": "2.0", "method": "VideoLibrary.GetMovies", "params": {"filter": {"or": %s}, "properties": ["title", "genre", "uniqueid", "rating", "studio", "cast", "year", "mpaa"]}, "id": "1"}' % jsdumps(genre_filter)
+		genre_query = '{"jsonrpc": "2.0", "method": "VideoLibrary.GetMovies", "params": {"filter": {"or": %s}, "properties": ["title", "genre", "uniqueid", "rating", "studio", "director", "writer", "cast", "year", "mpaa"]}, "id": "1"}' % jsdumps(genre_filter)
 		
 		results = control.jsonrpc(genre_query)
 		return jsloads(results).get('result', {}).get('movies', [])
@@ -3411,17 +3439,24 @@ class Movies:
 		"""
 		Calculate similarity scores for a list of movies.
 		"""
+		# The library returns lists, TMDb meta holds joined strings.
+		def split_names(value, separator=','):
+			return {name.strip() for name in (value or '').split(separator) if name.strip()}
+		original_genres = {genre.lower() for genre in split_names(original_movie.get('genre'), '/')}
+		original_directors, original_writers = split_names(original_movie.get('director')), split_names(original_movie.get('writer'))
+
 		def calculate_score(movie):
 			# Intersection and union calculations for genres
-			genre_score = len(set(movie['genre']).intersection(original_movie['genre'])) / len(set(movie['genre']).union(original_movie['genre']))
+			genres = {genre.strip().lower() for genre in movie.get('genre') or []}
+			genre_score = len(genres & original_genres) / max(len(genres | original_genres), 1)
 
 			# Match on director, writer, studio, etc.
-			director_score = 1 if original_movie['director'] in movie.get('director', []) else 0
-			writer_score = 1 if original_movie['writer'] in movie.get('writer', []) else 0
-			studio_score = 1 if original_movie.get('studio') == movie.get('studio') else 0
+			director_score = 1 if original_directors & set(movie.get('director') or []) else 0
+			writer_score = 1 if original_writers & set(movie.get('writer') or []) else 0
+			studio_score = 1 if original_movie.get('studio') in (movie.get('studio') or []) else 0
 
 			# Year proximity
-			year_diff = abs(int(original_movie.get('year', 0)) - int(movie.get('year', 0)))
+			year_diff = abs(int(original_movie.get('year') or 0) - int(movie.get('year') or 0))
 			year_score = 1 - min(year_diff / 10, 1)
 
 			# Weighted similarity score
@@ -3469,7 +3504,7 @@ class Movies:
 # 			if not tmdb and not imdb:
 # 				try:
 # 					results = trakt.SearchMovie(title=quote_plus(self.list[i]['title']), year=self.list[i]['year'], fields='title', full=False) # "trakt.SearchMovie()" caches item
-# 					if results[0]['movie']['title'] != self.list[i]['title'] or results[0]['movie']['year'] != self.list[i]['year']: return
+# 					if results[0]['movie']['title'] != self.list[i]['title'] or str(results[0]['movie']['year']) != str(self.list[i]['year']): return
 # 					ids = results[0].get('movie', {}).get('ids', {})
 # 					if not tmdb: tmdb = str(ids.get('tmdb', '')) if ids.get('tmdb') else ''
 # 					if not imdb: imdb = str(ids.get('imdb', '')) if ids.get('imdb') else ''
@@ -3573,7 +3608,7 @@ class Movies:
 					)
 					if (
 						results[0]['movie']['title'] != self.list[i]['title'] or
-						results[0]['movie']['year'] != self.list[i]['year']
+						str(results[0]['movie']['year']) != str(self.list[i]['year'])
 					):
 						return
 					ids = results[0].get('movie', {}).get('ids', {})
@@ -3694,7 +3729,7 @@ class Movies:
 		punchplayManagerMenu = '[COLOR %s]PunchPlay Manager[/COLOR]' % self.highlight_color
 		from resources.lib.modules import favourites
 		favoriteItems = favourites.getFavourites(content='movies')
-		favoriteItems = [x[1].get('imdb') for x in favoriteItems]
+		favoriteItems = [x[1].get('imdb') or x[1].get('tmdb') for x in favoriteItems]
 		try:
 			nexturl = items[0]['next']
 			url_params = dict(parse_qsl(urlsplit(nexturl).query))
@@ -3707,6 +3742,7 @@ class Movies:
 		if self.tmdbv4Credentials:
 			from resources.lib.modules import tmdb4 as _tmdb4
 			tmdb_v4_watchlist_ids = _tmdb4.get_watchlist_ids('movie')
+		bookmarks = Bookmarks()
 		for i in items:
 			try:
 				imdb, tmdb, title, year = i.get('imdb', ''), i.get('tmdb', ''), i['title'], i.get('year', '')
@@ -3754,8 +3790,7 @@ class Movies:
 				#thumb = meta.get('thumb') or poster or landscape
 				if self.prefer_fanArt:
 					if fanart: thumb = fanart or meta.get('thumb') or poster or landscape
-					else:
-						meta.get('fanart') or poster or landscape
+					else: thumb = meta.get('fanart') or meta.get('thumb') or poster or landscape
 				else:
 					thumb = meta.get('thumb') or poster or landscape
 				icon = meta.get('icon') or poster
@@ -3829,7 +3864,7 @@ class Movies:
 				cm.append((queueMenu, 'RunPlugin(%s?action=playlist_QueueItem&name=%s)' % (sysaddon, sysname)))
 				cm.append((addToLibrary, 'RunPlugin(%s?action=library_movieToLibrary&name=%s&title=%s&year=%s&imdb=%s&tmdb=%s)' % (sysaddon, sysname, systitle, year, imdb, tmdb)))
 				if favoriteItems:
-					if imdb in favoriteItems:
+					if (imdb or tmdb) in favoriteItems:
 						cm.append((removeFromFavourites, 'RunPlugin(%s?action=remove_favorite&meta=%s&content=%s)' % (sysaddon, sysmeta, 'movies')))
 					else:
 						cm.append((addToFavourites, 'RunPlugin(%s?action=add_favorite&meta=%s&content=%s)' % (sysaddon, sysmeta, 'movies')))
@@ -3877,17 +3912,14 @@ class Movies:
 						if str(meta.get('playcount', 0)) == '1':
 							continue
 				if self.unairedcolor not in labelProgress:
-					resumetime = Bookmarks().get(name=label, imdb=imdb, tmdb=tmdb, year=str(year), runtime=runtime, ck=True)
+					resumetime = bookmarks.get(name=label, imdb=imdb, tmdb=tmdb, year=str(year), runtime=runtime, ck=True)
 					# item.setProperty('TotalTime', str(meta['duration'])) # Adding this property causes the Kodi bookmark CM items to be added
 					#item.setProperty('ResumeTime', str(resumetime))
 					try: item.setProperty('WatchedProgress', str(int(float(resumetime) / float(runtime) * 100)))
 					except: pass
+				else: resumetime = '' # an unaired movie must not inherit the previous row's resume point
 				#item.setInfo(type='video', infoLabels=control.metadataClean(meta))
 				if unfinished: item.setProperty('unfinished', 'true') 
-				try: 
-					resumetime = resumetime
-				except:
-					resumetime = ''
 				control.set_info(item, meta, setUniqueIDs=setUniqueIDs, resumetime=resumetime)
 
 				if is_widget and control.getKodiVersion() > 19.5 and self.useFullContext != True:
@@ -3947,7 +3979,7 @@ class Movies:
 		likeMenu, unlikeMenu = getLS(32186), getLS(32187)
 		from resources.lib.modules import favourites
 		favoriteItems = favourites.getFavourites(content='movies')
-		favoriteItems = [x[1].get('imdb') for x in favoriteItems]
+		favoriteItems = [x[1].get('imdb') or x[1].get('tmdb') for x in favoriteItems]
 		for i in items:
 			try:
 				content = i.get('content', '')
@@ -3968,7 +4000,7 @@ class Movies:
 				try: url += '&folderName=%s' % quote_plus(name)
 				except: pass
 				cm = []
-				if (i.get('list_type', '') == 'traktPublicList') and self.traktCredentials:
+				if (i.get('list_type', '') in ('traktPulicList', 'traktPublicList')) and self.traktCredentials:
 					liked = traktsync.fetch_liked_list(i['list_id'])
 					if not liked:
 						cm.append((likeMenu, 'RunPlugin(%s?action=tools_likeList&list_owner=%s&list_name=%s&list_id=%s)' % (sysaddon, quote_plus(i['list_owner']), quote_plus(i['list_name']), i['list_id'])))

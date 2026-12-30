@@ -8,6 +8,9 @@ from resources.lib.modules import control
 
 
 def router(argv2):
+	import sys
+	playcount_module = sys.modules.get('resources.lib.modules.playcount')
+	if playcount_module: playcount_module.refresh_service_flags() # still loaded from an earlier call
 	try:
 		params = dict(parse_qsl(argv2.replace('?', '')))
 	except:
@@ -70,7 +73,7 @@ def router(argv2):
 		navigator.Navigator(lightweight=True).customFolderManager()
 	elif action == 'customFolderEditor':
 		from resources.lib.menus import navigator
-		navigator.Navigator(lightweight=True).mainMenuEditor(params.get('folder_id', ''))
+		navigator.Navigator(lightweight=True).mainMenuEditor(params.get('folder_id') or params.get('menu_name', ''))
 	####################################################
 	#---MOVIES
 	####################################################
@@ -1091,7 +1094,7 @@ def router(argv2):
 			premiumize.Premiumize().delete(params.get('type'), params.get('id'), name)
 		elif action == 'pm_DeleteTransfer':
 			from resources.lib.debrid import premiumize
-			premiumize.Premiumize().delete_transfer(params.get('id'), name)
+			premiumize.Premiumize().delete_transfer(params.get('id'), name, silent=False)
 		elif action == 'pm_ClearFinishedTransfers': # disabled for now till PM fixes
 			from resources.lib.debrid import premiumize
 			premiumize.Premiumize().clear_finished_transfers()
@@ -1356,6 +1359,7 @@ def router(argv2):
 					report_failure(name, 'Unable to resolve the download link. Check the provider account and try another source.')
 		elif action == 'downloadPack':
 			caller = params.get('caller')
+			image = params.get('image')
 			if caller == 'sources':
 				control.busy()
 				try:
@@ -1888,6 +1892,9 @@ def router(argv2):
 		# 	from resources.lib.debrid.easydebrid import EasyDebrid as debrid_function
 		elif caller == 'TorBox':
 			from resources.lib.debrid.torbox import TorBox as debrid_function
+		elif caller == 'Offcloud':
+			from resources.lib.debrid.offcloud import Offcloud as debrid_function
+		else: return
 		rd_inst = debrid_function()
 		rd_inst.add_uncached_torrent(url, pack=pack)
 
@@ -1959,7 +1966,7 @@ def router(argv2):
 			library.libepisodes().update()
 			library.libmovies().list_update()
 			library.libtvshows().list_update()
-			while True:
+			while not control.monitor.abortRequested():
 				if control.condVisibility('Library.IsScanningVideo'):
 					control.sleep(3000)
 					continue

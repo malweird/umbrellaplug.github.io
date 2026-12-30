@@ -38,12 +38,9 @@ FormatTimeShort = '%H:%M'
 
 def localZone():
 	try:
-		if time.daylight: # 1 if defined as DST zone
-			local_time = time.localtime()
-			if local_time.tm_isdst: offsetHour = time.altzone / 3600
-			else: offsetHour = time.timezone / 3600
-		else: offsetHour = time.timezone / 3600
-		return 'Etc/GMT%+d' % offsetHour
+		# a fixed offset in minutes: 'Etc/GMT' names only exist for whole hours (India, Adelaide, Nepal)
+		offset = time.altzone if time.daylight and time.localtime().tm_isdst else time.timezone
+		return pytz.FixedOffset(-offset // 60)
 	except:
 		from resources.lib.modules import log_utils
 		log_utils.error()
@@ -59,11 +56,11 @@ def convert_time(stringTime, stringDay=None, abbreviate=False, formatInput=Forma
 		else: formatNew = formatInput
 
 		if zoneFrom == ZoneUtc: zoneFrom = pytz.timezone('UTC')
-		elif zoneFrom == ZoneLocal: zoneFrom = pytz.timezone(localZone())
+		elif zoneFrom == ZoneLocal: zoneFrom = localZone()
 		else: zoneFrom = pytz.timezone(zoneFrom)
 
 		if zoneTo == ZoneUtc: zoneTo = pytz.timezone('UTC')
-		elif zoneTo == ZoneLocal: zoneTo = pytz.timezone(localZone())
+		elif zoneTo == ZoneLocal: zoneTo = localZone()
 		else: zoneTo = pytz.timezone(zoneTo)
 
 		# Provider airtimes may include seconds even when the UI displays minutes.
@@ -336,8 +333,8 @@ def services_syncs():
 				last_all_ts = traktsync.last_sync('last_all_activity')
 				if all_ts > 0 and all_ts <= last_all_ts:
 					log_utils.log('Trakt Sync: no changes since last sync, skipping all', 1)
-				else:
-					if all_ts > 0: traktsync.insert_service('last_all_activity', all_activity_ts)
+				elif activities:
+					trakt.sync_incomplete = False
 					if not control.monitor.abortRequested():
 						if getSetting('bookmarks') == 'true' and getSetting('scrobble.source') == '1':
 							trakt.sync_playbackProgress(activities)
@@ -352,6 +349,9 @@ def services_syncs():
 						trakt.sync_watch_list(activities)
 						trakt.sync_popular_lists()
 						trakt.sync_trending_lists()
+					# Only after everything ran: recording it first made a failed sync wait for the next account activity.
+					if all_ts > 0 and not trakt.sync_incomplete and not control.monitor.abortRequested():
+						traktsync.insert_service('last_all_activity', all_activity_ts)
 		if control.monitor.abortRequested(): break
 		video_playing = control.condVisibility('Player.HasVideo')
 		if internets and not video_playing and simkl.getSimKLCredentialsInfo():

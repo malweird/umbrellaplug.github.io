@@ -345,9 +345,9 @@ def markMovieAsNotWatched(imdb, tmdb=''):
 		log_utils.error()
 		return False
 
-def markTVShowAsWatched(imdb, tvdb):
+def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 	try:
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 		success = _patch_or_create(_tv_url(tmdb), 'tv', tmdb, {'status': STATUS_COMPLETED})
 		if success:
@@ -372,9 +372,9 @@ def markTVShowAsWatched(imdb, tvdb):
 		log_utils.error()
 		return False
 
-def markTVShowAsNotWatched(imdb, tvdb):
+def markTVShowAsNotWatched(imdb, tvdb, tmdb=''):
 	try:
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 		response = getFloppy(_tv_url(tmdb), post={'status': STATUS_PLANNING}, method='PATCH', silent=True)
 		success = bool(response is not None and response.status_code in (200, 404))
@@ -492,7 +492,7 @@ def watch(content_type, name, imdb=None, tvdb=None, season=None, episode=None, r
 	control.busy()
 	success = False
 	if content_type == 'movie': success = markMovieAsWatched(imdb, tmdb=tmdb)
-	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb)
+	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb, tmdb=tmdb)
 	elif content_type == 'season': success = markSeasonAsWatched(imdb, tvdb, season, tmdb=tmdb)
 	elif content_type == 'episode': success = markEpisodeAsWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
@@ -512,7 +512,7 @@ def unwatch(content_type, name, imdb=None, tvdb=None, season=None, episode=None,
 	control.busy()
 	success = False
 	if content_type == 'movie': success = markMovieAsNotWatched(imdb, tmdb=tmdb)
-	elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb)
+	elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb, tmdb=tmdb)
 	elif content_type == 'season': success = markSeasonAsNotWatched(imdb, tvdb, season, tmdb=tmdb)
 	elif content_type == 'episode': success = markEpisodeAsNotWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
@@ -556,7 +556,7 @@ def scrobbleStart(media_type, title='', tvshowtitle='', year='0', imdb='', tmdb=
 		position_seconds, duration_seconds = _scrobble_seconds(watched_percent, current_time, total_time)
 		body = {'action': 'start', 'media_type': 'movie' if media_type == 'movie' else 'episode', 'ids': ids,
 			'title': title, 'series_title': tvshowtitle,
-			'season_number': int(season) if season else None, 'episode_number': int(episode) if episode else None,
+			'season_number': int(season) if season not in (None, '', 'None') else None, 'episode_number': int(episode) if episode not in (None, '', 'None') else None,
 			'position_seconds': position_seconds, 'duration_seconds': duration_seconds}
 		getFloppy('/scrobble/', post=body, method='POST', silent=True)
 	except: log_utils.error()
@@ -1204,7 +1204,7 @@ def getShowProgress(tmdb):
 def _fetchShowProgress(tmdb):
 	try:
 		include_specials = getSetting('tv.specials') == 'true'
-		episodes = floppysync.get_watched_episodes()
+		episodes = floppysync.get_watched_episodes(tmdb)
 		show_eps = [(s, e) for (si, st, sv, s, e) in (episodes or []) if st == tmdb]
 		from collections import defaultdict
 		by_season = defaultdict(list)
@@ -1436,11 +1436,11 @@ def set_status(tmdb='', media_type='movie', status=STATUS_PLANNING):
 
 def manager(name, imdb=None, tvdb=None, tmdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		if episode: content_type = 'episode'
-		elif season: content_type = 'season'
-		elif tvdb and tvdb != 'None': content_type = 'tvshow'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season' # season 0 (Specials) included
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
 		else: content_type = 'movie'
 		media_type = 'movie' if content_type == 'movie' else 'tv'
 		hc = getSetting('highlight.color')

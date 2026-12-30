@@ -48,7 +48,7 @@ class SIMKL:
 		control.sleep(self.auth_step*1000)
 		url = '/%s?client_id=%s&redirect_uri=urn:ietf:wg:oauth:2.0:oob' % (self.user_code, self.client_ID)
 		url = oauth_base_url + url
-		response = session.get(url)
+		response = session.get(url, timeout=20)
 		if response.status_code == 200:
 			responseJson = response.json()
 			if responseJson.get('result') == 'KO':
@@ -74,7 +74,7 @@ class SIMKL:
         #https://api.simkl.com/oauth/pin/YYYYY?client_id=xxxxxxxxxxxx
 		url = '?client_id=%s&redirect_uri=urn:ietf:wg:oauth:2.0:oob' % self.client_ID
 		url = oauth_base_url + url
-		response = session.get(url).json()
+		response = session.get(url, timeout=20).json()
 		line = '%s\n%s\n%s'
 		if control.setting('dialogs.useumbrelladialog') == 'true':
 			from resources.lib.modules import tools
@@ -89,7 +89,11 @@ class SIMKL:
 		self.auth_step = int(response['interval'])
 		self.device_code = response['device_code']
 		self.user_code = response['user_code']        
+		deadline = time.time() + self.auth_timeout
 		while self.secret == '':
+			if time.time() >= deadline: # the PIN has expired
+				self.progressDialog.close()
+				break
 			if self.progressDialog.iscanceled():
 				self.progressDialog.close()
 				break
@@ -369,7 +373,7 @@ def unwatch(content_type, name, imdb=None, tvdb=None, season=None, episode=None,
 	success = False
 	if content_type == 'movie':
 		success = markMovieAsNotWatched(imdb)
-		update_syncMovies(imdb, remove_id=True)
+		if success: update_syncMovies(imdb, remove_id=True)
 	elif content_type == 'tvshow':
 		success = markTVShowAsNotWatched(imdb, tvdb)
 		cachesyncTV(imdb, tvdb) 
@@ -484,7 +488,7 @@ def markSeasonAsWatched(imdb, tvdb, season):
 			added = _mark_season_by_episode_ids(imdb, tvdb, season, remove=False)
 		if added > 0:
 			success = True
-		elif not not_found_shows:
+		elif result and not not_found_shows:
 			success = True  # episodes already in history (Simkl deduplicates)
 		else:
 			success = False
@@ -655,7 +659,7 @@ def markEpisodeAsWatched(imdb, tvdb, season, episode):
 				if resolved: result = resolved
 		if result.get('added', {}).get('episodes', 0) > 0:
 			result = True
-		elif not result.get('not_found', {}).get('shows') and not result.get('not_found', {}).get('episodes'):
+		elif result and not result.get('not_found', {}).get('shows') and not result.get('not_found', {}).get('episodes'):
 			result = True  # episode already in Simkl history — Simkl deduplicates
 		else:
 			result = False
@@ -715,11 +719,14 @@ def timeoutsyncSeasons(imdb, tvdb):
 
 def update_syncMovies(imdb, remove_id=False):
 	try:
-		indicators = simklsync.cache_existing(syncMovies)
-		if remove_id: indicators.remove(imdb)
-		else: indicators.append(imdb)
+		# Keep the row's date: it is where the next delta sync starts, so moving it to
+		# now would skip anything watched elsewhere since the last real sync.
 		key = simklsync.hash_function(syncMovies, ())
-		simklsync.cache_insert(key, repr(indicators))
+		row = simklsync.synccache.read(simklsync._connect, key)
+		if not row or row[0] is None: return
+		indicators = [i for i in row[0] if i != imdb]
+		if not remove_id: indicators.append(imdb)
+		simklsync.synccache.write(simklsync._connect, key, indicators, stamp=row[1])
 	except: log_utils.error()
 
 def cachedMovieIndicators():
@@ -997,7 +1004,7 @@ def getProgressActivity(activities=None):
 		try:
 			# First attempt using datetime.strptime
 			#watching_timestamp = int(datetime.strptime(tv_shows_watching[:-1], "%Y-%m-%dT%H:%M:%S").timestamp())
-			refdatim = datetime.fromtimestamp(time.mktime(time.strptime(tv_shows_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
+			refdatim = datetime.fromtimestamp(calendar.timegm(time.strptime(tv_shows_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
 			watching_timestamp = int(refdatim.timestamp())
 		except Exception as e:
 			log_utils.error('Exception in getProgressActivity: %s' % str(e), log_utils.LOGINFO)
@@ -1020,7 +1027,7 @@ def getPlantowatchActivity(activities=None):
 			if dt:
 				try:
 					#timestamps.append(datetime.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))
-					timestamps.append(datetime.fromtimestamp(time.mktime(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
+					timestamps.append(datetime.fromtimestamp(calendar.timegm(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
 				except Exception as e:
 					log_utils.error('Exception in getPlantowatchActivity: %s' % str(e), log_utils.LOGINFO)
 					
@@ -1045,7 +1052,7 @@ def getHistoryListedActivity(activities=None):
 			if dt:
 				try:
 					#timestamps.append(datetime.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))
-					timestamps.append(datetime.fromtimestamp(time.mktime(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
+					timestamps.append(datetime.fromtimestamp(calendar.timegm(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
 				except Exception as e:
 					log_utils.error('Exception in getHistoryListedActivity: %s' % str(e), log_utils.LOGINFO)
 		newest_timestamp = int(max(timestamps).timestamp()) if timestamps else None
@@ -1065,7 +1072,7 @@ def getEpisodesWatchedActivity(activities=None):
 		tv_shows_watching = activities_dict["tv_shows"].get("all")
 		try:
 			# First attempt using datetime.strptime
-			refdatim = datetime.fromtimestamp(time.mktime(time.strptime(tv_shows_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
+			refdatim = datetime.fromtimestamp(calendar.timegm(time.strptime(tv_shows_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
 			watching_timestamp = int(refdatim.timestamp())
 		except Exception as e:
 			log_utils.error('Exception in getEpisodesWatchedActivity: %s' % str(e), log_utils.LOGINFO)
@@ -1085,7 +1092,7 @@ def getMoviesWatchedActivity(activities=None):
 		else: activities_dict = i
 		movies_watching = activities_dict["movies"].get("completed")
 		try:
-			refdatim = datetime.fromtimestamp(time.mktime(time.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
+			refdatim = datetime.fromtimestamp(calendar.timegm(time.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
 			watching_timestamp = int(refdatim.timestamp())
 			#watching_timestamp = int(datetime.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S").timestamp())
 		except Exception as e:
@@ -1107,7 +1114,7 @@ def getWatchingActivity(activities=None):
 		else: activities_dict = i
 		movies_watching = activities_dict["tv_shows"].get("watching")
 		try:
-			refdatim = datetime.fromtimestamp(time.mktime(time.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
+			refdatim = datetime.fromtimestamp(calendar.timegm(time.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S")))
 			watching_timestamp = int(refdatim.timestamp())
 			#watching_timestamp = int(datetime.strptime(movies_watching[:-1], "%Y-%m-%dT%H:%M:%S").timestamp())
 		except Exception as e:
@@ -1134,7 +1141,7 @@ def getHoldActivity(activities=None):
 			if dt:
 				try:
 					#timestamps.append(datetime.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))
-					timestamps.append(datetime.fromtimestamp(time.mktime(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
+					timestamps.append(datetime.fromtimestamp(calendar.timegm(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
 				except Exception as e:
 					log_utils.error('Exception in getHoldActivity: %s' % str(e), log_utils.LOGINFO)
 		newest_timestamp = int(max(timestamps).timestamp()) if timestamps else None
@@ -1160,7 +1167,7 @@ def getDroppedActivity(activities=None):
 			if dt:
 				try:
 					#timestamps.append(datetime.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))
-					timestamps.append(datetime.fromtimestamp(time.mktime(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
+					timestamps.append(datetime.fromtimestamp(calendar.timegm(time.strptime(dt[:-1], "%Y-%m-%dT%H:%M:%S"))))
 				except Exception as e:
 					log_utils.error('Exception in getDroppedActivity: %s' % str(e), log_utils.LOGINFO)
 		newest_timestamp = int(max(timestamps).timestamp()) if timestamps else None
@@ -1453,7 +1460,8 @@ def _merge_watched_tvshows(db_ts):
 		]
 		delta_imdb = {i[0].get('imdb') for i in delta_indicators if i[0].get('imdb')}
 		existing = simklsync.cache_existing(syncTVShows) or []
-		merged = [i for i in existing if i[0].get('imdb') not in delta_imdb]
+		delta_simkl = {i[0].get('simkl') for i in delta_indicators} - {None, '', 'None'} # shows without an IMDb id
+		merged = [i for i in existing if i[0].get('imdb') not in delta_imdb and i[0].get('simkl') not in delta_simkl]
 		merged.extend(delta_indicators)
 		key = simklsync.hash_function(syncTVShows, ())
 		simklsync.cache_insert(key, repr(merged))
@@ -1510,9 +1518,13 @@ def timeoutsyncMovies():
 
 def manager(name, imdb=None, tvdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None, tmdb=''):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		media_type = 'Show' if tvdb or season or episode or tvshow else 'Movie'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season'
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
+		else: content_type = 'movie'
+		media_type = 'Movie' if content_type == 'movie' else 'Show'
 		if watched is not None:
 			if watched is True:
 				items = [(getLS(33652) % highlightColor, 'unwatch')]
@@ -1522,7 +1534,7 @@ def manager(name, imdb=None, tvdb=None, season=None, episode=None, refresh=True,
 			items = [(getLS(33651) % highlightColor, 'watch')]
 			items += [(getLS(33652) % highlightColor, 'unwatch')]
 		if getSetting('scrobble.source') == '2' or getSetting('simkl.markwatched') == 'true':
-			if media_type == 'Movie' or episode:
+			if media_type == 'Movie' or episode is not None:
 				items += [(getLS(40076) % highlightColor, 'scrobbleReset')]
 		if media_type == 'Show':
 			items += [(getLS(40570) % highlightColor, '/sync/plantowatch')] #add to show plan to watch
@@ -1544,14 +1556,6 @@ def manager(name, imdb=None, tvdb=None, season=None, episode=None, refresh=True,
 		if select == -1: return
 		if select >= 0:
 			if items[select][1] in ('watch', 'unwatch'):
-				if episode:
-					content_type = 'episode'
-				elif season:
-					content_type = 'season'
-				elif tvdb or tvshow:
-					content_type = 'tvshow'
-				else:
-					content_type = 'movie'
 				if items[select][1] == 'watch':
 					watch(content_type, name, imdb=imdb, tmdb=tmdb, tvdb=tvdb, season=season, episode=episode, refresh=refresh)
 				else:
@@ -1559,38 +1563,36 @@ def manager(name, imdb=None, tvdb=None, season=None, episode=None, refresh=True,
 			elif items[select][1] == 'scrobbleReset':
 				scrobbleReset(imdb=imdb, tmdb=tmdb, tvdb=tvdb, season=season, episode=episode, refresh=True, clear_local=True)
 			else:
+				done = None # local rows change only once Simkl has accepted the request
 				if items[select][1] == '/sync/plantowatch':
 					listname = "Plan to Watch"
-					add_item = add_to_list(listname="plantowatch", imdb=imdb, tvdb=tvdb, mediatype=media_type)
+					done = add_item = add_to_list(listname="plantowatch", imdb=imdb, tvdb=tvdb, mediatype=media_type)
 					if add_item: 
 						sync_plantowatch(forced=True)
 						simklsync.delete_dropped_items([tvdb], 'shows_hold', 'tvdb')
 				if items[select][1] == '/sync/plantowatch/remove':
 					listname = "Plan to Watch"
-					if media_type == 'Movie': 
-						simklsync.delete_plantowatch_items([imdb], 'movies_plantowatch', 'imdb')
-					else: 
-						simklsync.delete_plantowatch_items([tvdb], 'shows_plantowatch', 'tvdb')
-					remove_item = add_to_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname="dropped")
+					done = remove_item = add_to_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname="dropped")
 					if remove_item: 
+						if media_type == 'Movie': simklsync.delete_plantowatch_items([imdb], 'movies_plantowatch', 'imdb')
+						else: simklsync.delete_plantowatch_items([tvdb], 'shows_plantowatch', 'tvdb')
 						sync_dropped(forced=True)
 						sync_hold(forced=True)
 				if items[select][1] == '/sync/dropped':
 					listname = "Dropped"
-					add_item = add_to_list(listname="dropped", imdb=imdb, tvdb=tvdb, mediatype=media_type)
+					done = add_item = add_to_list(listname="dropped", imdb=imdb, tvdb=tvdb, mediatype=media_type)
 					if add_item: 
 						sync_dropped(forced=True)
 						simklsync.delete_dropped_items([tvdb], 'shows_hold', 'tvdb')
 				if items[select][1] == '/sync/dropped/remove':
 					listname = "Dropped"
-					if media_type == 'Movie': 
-						simklsync.delete_dropped_items([imdb], 'movies_dropped', 'imdb')
-					else: 
-						simklsync.delete_dropped_items([tvdb], 'shows_dropped', 'tvdb')
-					remove_item_from_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname=listname)
+					done = remove_item_from_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname=listname)
+					if done:
+						if media_type == 'Movie': simklsync.delete_dropped_items([imdb], 'movies_dropped', 'imdb')
+						else: simklsync.delete_dropped_items([tvdb], 'shows_dropped', 'tvdb')
 				if items[select][1] == '/sync/hold':
 					listname = "Hold"
-					add_item = add_to_list(listname="hold", imdb=imdb, tvdb=tvdb, mediatype=media_type)
+					done = add_item = add_to_list(listname="hold", imdb=imdb, tvdb=tvdb, mediatype=media_type)
 					if add_item: 
 						sync_hold(forced=True)
 						simklsync.delete_plantowatch_items([tvdb], 'shows_plantowatch', 'tvdb')
@@ -1598,10 +1600,13 @@ def manager(name, imdb=None, tvdb=None, season=None, episode=None, refresh=True,
 
 				if items[select][1] == '/sync/hold/remove':
 					listname = "Hold"
-					simklsync.delete_dropped_items([tvdb], 'shows_hold', 'tvdb')
-					remove_item = add_to_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname="dropped")
+					done = remove_item = add_to_list(imdb=imdb, tvdb=tvdb, mediatype=media_type, listname="dropped")
 					if remove_item: 
+						simklsync.delete_dropped_items([tvdb], 'shows_hold', 'tvdb')
 						sync_hold(forced=True)
+				if not done:
+					control.hide()
+					return control.notification(title=name, message='Simkl request failed')
 				control.hide()
 				message = getLS(40585) if 'remove' in items[select][1] else getLS(40584)
 				if items[select][0].startswith('Add'): refresh = False

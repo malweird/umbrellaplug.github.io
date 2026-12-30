@@ -6,7 +6,7 @@
 from json import loads as jsloads
 from random import choice
 import re
-from sys import argv
+import sys
 from urllib.parse import quote_plus
 from resources.lib.modules import client
 from resources.lib.modules import control
@@ -15,13 +15,14 @@ import random
 class Trailer:
 	def __init__(self):
 		self.base_link = 'https://www.youtube.com'
+		self.ytkey_link = ''
 		try:
 			self.ytkey_link = control.addon('plugin.video.youtube').getSetting('youtube.api.key')
 		except:
 			control.hide()
 			return control.notification('YouTube', 'The YouTube addon is required for this feature.', icon=None)
 		if self.ytkey_link == '': self.ytkey_link = random.choice([
-			'AIzaSyBW-Z3TneLX-aG9TC5G061BTc9bBgftmPA'
+			'AIzaSyBW-Z3TneLX-aG9TC5G061BTc9bBgftmPA',
 			'AIzaSyA0LiS7G-KlrlfmREcCAXjyGqa_h_zfrSE',
 			'AIzaSyDgcri5Aipa9EBeE48IJAYyd71aiPOpwWw',
 			'AIzaSyBOXZVC-xzrdXSAmau5UM3rG7rc8eFIuFw'])
@@ -45,9 +46,9 @@ class Trailer:
 			#item.setInfo(type='video', infoLabels={'title': title})
 			meta = {'title': title}
 			control.set_info(item, meta)
-			control.addItem(handle=int(argv[1]), url=url, listitem=item, isFolder=False)
+			control.addItem(handle=int(sys.argv[1]), url=url, listitem=item, isFolder=False)
 			control.refresh()
-			control.resolve(handle=int(argv[1]), succeeded=True, listitem=item)
+			control.resolve(handle=int(sys.argv[1]), succeeded=True, listitem=item)
 			if windowedtrailer == 1:
 				control.sleep(1000)
 				while control.player.isPlayingVideo():
@@ -165,7 +166,7 @@ class Trailer:
 			apiLang = control.apiLanguage().get('youtube', 'en')
 			if apiLang != 'en': url += "&relevanceLanguage=%s" % apiLang
 			import requests
-			response = requests.get(url).json()
+			response = requests.get(url, timeout=20).json()
 			error =  response.get('error', [])
 			if error:
 				control.hide()

@@ -18,7 +18,7 @@ def getResults(searchTerm):
 	url = '{}/searchjson/{}'.format(cloudflare_worker_url, searchTerm)
 	if not url.startswith("https://"): url = "https://" + url
 	# log_utils.log('query url = %s' % url)
-	results = requests.get(url).json()
+	results = requests.get(url, timeout=20).json()
 	return results
 
 class source:

@@ -5,8 +5,8 @@
 
 from time import time
 from sqlite3 import dbapi2 as db
+from resources.lib.database.cache import encode_value, decode_value
 from resources.lib.modules.control import existsPath, dataPath, makeFile, metacacheFile
-from resources.lib.modules import trakt, simkl, customtrakt
 from resources.lib.modules.control import setting as getSetting
 
 
@@ -24,6 +24,7 @@ def fetch(items, lang='en', user=''):
 			try: dbcon.close()
 			except: pass
 			return items
+		_ensure_indexes(dbcur)
 		t2 = int(time())
 	except:
 		from resources.lib.modules import log_utils
@@ -48,7 +49,7 @@ def fetch(items, lang='en', user=''):
 			if match:
 				update = (abs(t2 - t1) / 3600) >= 720 # 30 days? for airing shows this is to much.
 				if update: continue
-				item = eval(match[5])
+				item = decode_value(match[5])
 
 				if item['mediatype'] == 'tvshow':
 					status = item['status'].lower()
@@ -60,54 +61,6 @@ def fetch(items, lang='en', user=''):
 							if update: continue
 						else:
 							if next_episode_to_air+(18*3600) <= t2 and (abs(t2 - t1) / 3600) >= 1: # refresh meta when next_episode_to_air is less than or equal to system date, every 1hr starting at 6pm till it flips
-								if trakt.getTraktIndicatorsInfo():
-									from resources.lib.database.traktsync import cache_existing
-									from resources.lib.modules.trakt import syncTVShows
-								elif simkl.getSimKLIndicatorsInfo():
-									from resources.lib.database.simklsync import cache_existing
-									from resources.lib.modules.simkl import syncTVShows
-								elif getSetting('indicators.alt') == '3':
-									from resources.lib.database.mdbsync import cache_existing
-									from resources.lib.modules.mdblist import syncTVShows
-								elif getSetting('indicators.alt') == '4':
-									from resources.lib.database.customtraktsync import cache_existing
-									from resources.lib.modules.customtrakt import syncTVShows
-								elif getSetting('indicators.alt') == '5':
-									from resources.lib.database.floppysync import cache_existing
-									from resources.lib.modules.floppy import syncTVShows
-								elif getSetting('indicators.alt') == '6':
-									from resources.lib.database.scrobsync import cache_existing
-									from resources.lib.modules.scrob import syncTVShows
-								elif getSetting('indicators.alt') == '7':
-									from resources.lib.database.punchplaysync import cache_existing
-									from resources.lib.modules.punchplay import syncTVShows
-								else:
-									continue
-								imdb = item.get('imdb', '')
-								indicators = cache_existing(syncTVShows) or []
-								watching = [i[0] for i in indicators if i[0] == imdb]
-								if watching:
-									if trakt.getTraktIndicatorsInfo():
-										from resources.lib.modules.trakt import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('background.service.syncInterval') or 15) / 60)
-									elif simkl.getSimKLIndicatorsInfo():
-										from resources.lib.modules.simkl import cachedSeasonIndicators
-										cachedSeasonIndicators(imdb, item.get('tvdb', ''), has_next_episode=True)
-									elif getSetting('indicators.alt') == '3':
-										from resources.lib.modules.mdblist import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('mdblist.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '4':
-										from resources.lib.modules.customtrakt import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('custom.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '5':
-										from resources.lib.modules.floppy import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('floppy.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '6':
-										from resources.lib.modules.scrob import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('scrob.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '7':
-										from resources.lib.modules.punchplay import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('punchplay.service.syncInterval') or 30) / 60)
 								continue
 				item = dict((k, v) for k, v in iter(item.items()) if v is not None and v != '')
 				items[i].update(item)
@@ -129,7 +82,7 @@ def insert(meta):
 		for m in meta:
 			if "user" not in m: m["user"] = ''
 			if "lang" not in m: m["lang"] = 'en'
-			i = repr(m['item'])
+			i = encode_value(m['item'])
 			try: dbcur.execute('''INSERT OR REPLACE INTO meta Values (?, ?, ?, ?, ?, ?, ?)''', (m.get('imdb', ''), m.get('tmdb', ''), m.get('tvdb', ''), m['lang'], m['user'], i, t))
 			except: pass
 		dbcur.connection.commit()
@@ -161,6 +114,14 @@ def cache_clear_meta():
 		try: dbcon.close()
 		except: pass
 	return cleared
+
+def _ensure_indexes(dbcur):
+	# The UNIQUE index only helps when imdb is known. Without these a lookup by tmdb or tvdb
+	# alone reads every row, item text included.
+	try:
+		dbcur.execute('''CREATE INDEX IF NOT EXISTS meta_tmdb ON meta (tmdb)''')
+		dbcur.execute('''CREATE INDEX IF NOT EXISTS meta_tvdb ON meta (tvdb)''')
+	except: pass # locked or read-only: the lookup still works, only slower
 
 def get_connection():
 	if not existsPath(dataPath): makeFile(dataPath)

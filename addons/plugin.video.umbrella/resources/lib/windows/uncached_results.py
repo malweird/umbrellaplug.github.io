@@ -115,6 +115,7 @@ class UncachedResultsXML(BaseDialog):
 			log_utils.error()
 
 	def get_quality_iconPath(self, quality):
+		if str(quality) == '4K': quality = '4k' # file names are case sensitive on most platforms
 		try:
 			return joinPath(transPath('special://home/addons/plugin.video.umbrella/resources/skins/Default/media/resolution'), '%s.png' % quality)
 		except:
@@ -130,6 +131,7 @@ class UncachedResultsXML(BaseDialog):
 			log_utils.error()
 
 	def get_quality1_iconPath(self, quality):
+		if str(quality) == '4K': quality = '4k'
 		try:
 			return joinPath(transPath('special://home/addons/plugin.video.umbrella/resources/skins/Default/media/resolution1'), '%s.png' % quality)
 		except:

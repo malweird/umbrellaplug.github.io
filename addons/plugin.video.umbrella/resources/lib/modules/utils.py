@@ -20,3 +20,11 @@ def byteify(data, ignore_dicts=False):
 	if isinstance(data, dict) and not ignore_dicts:
 		return dict([(byteify(key, ignore_dicts=True), byteify(value, ignore_dicts=True)) for key, value in iter(data.items())])
 	return data
+
+def is_local_url(url):
+	"""True for a private or loopback address, where a self-signed certificate is normal (Plex)."""
+	from ipaddress import ip_address
+	from urllib.parse import urlparse
+	host = urlparse(url).hostname or ''
+	try: return not ip_address(host).is_global
+	except ValueError: return host == 'localhost'

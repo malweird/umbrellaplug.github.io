@@ -349,7 +349,8 @@ def skin_location():
 ####################################################
 # --- Dialogs
 ####################################################
-def notification(title=None, message=None, icon=None, time=3000, sound=(setting('notification.sound') == 'true')):
+def notification(title=None, message=None, icon=None, time=3000, sound=None):
+	if sound is None: sound = setting('notification.sound') == 'true'
 	if title == 'default' or title is None: title = addonName()
 	if isinstance(title, int): heading = lang(title)
 	else: heading = str(title)
@@ -765,6 +766,7 @@ def convert_type(_type, _value):
 	except Exception as Err:
 		from resources.lib.modules import log_utils
 		log_utils.log("conversion error: %s"% Err, 1)
+		return _type() # None makes the InfoTag setter raise, which drops every later field
 
 def to_list(item_str):
 	if not isinstance(item_str, list): 

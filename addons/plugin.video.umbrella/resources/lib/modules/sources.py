@@ -12,6 +12,7 @@ from time import time
 from urllib.parse import unquote, quote_plus
 from sqlite3 import dbapi2 as database
 from resources.lib.database import metacache, providerscache
+from resources.lib.database.cache import encode_value, decode_value
 from resources.lib.modules import cleandate
 from resources.lib.modules import control
 from resources.lib.modules import debrid
@@ -416,7 +417,7 @@ class Sources:
 				log_utils.error()
 				meta = {}
 		if self.meta is None or 'videodb' in control.infoLabel('ListItem.FolderPath'):
-			self.meta = checkLibMeta()
+			self.meta = checkLibMeta() or self.meta
 		try:
 			def sourcesDirMeta(metadata): # pass skin minimal meta needed
 				if not metadata: return metadata
@@ -470,7 +471,7 @@ class Sources:
 				source_len = len(items)
 				next_end = min(source_len, source_index+41)
 				sources_next = items[source_index+1:next_end]
-				sources_prev = [] if next_end < source_len else items[0:41-(source_len-source_index)]
+				sources_prev = [] if next_end < source_len else items[0:min(source_index, 41-(source_len-source_index))]
 				if getSetting('sources.useonlyone')== 'true':
 					resolve_items = chosen_source
 				else:
@@ -526,7 +527,7 @@ class Sources:
 					w.start()
 					for x in range(40):
 						try:
-							if control.monitor.abortRequested(): return sysexit()
+							if control.monitor.abortRequested(): return
 							if progressDialog.iscanceled():
 								control.notification(message=32398)
 								control.cancelPlayback()
@@ -618,7 +619,7 @@ class Sources:
 		except: return log_utils.error()
 		while True:
 			try:
-				if control.monitor.abortRequested(): return sysexit()
+				if control.monitor.abortRequested(): return self.sources # sysexit() would be swallowed by the except below
 				try:
 					info = [x.getName() for x in threads if x.is_alive() is True]
 					if len(info) == 0: break
@@ -778,7 +779,7 @@ class Sources:
 		scrape_stopped = False
 		while True:
 			try:
-				if control.monitor.abortRequested(): return sysexit()
+				if control.monitor.abortRequested(): return []
 				try:
 					if progressDialog.iscanceled():
 						homeWindow.clearProperty('umbrella.window_keep_alive')
@@ -847,7 +848,7 @@ class Sources:
 					current_time = time()
 					current_progress = current_time - start_time
 					#percent = int((current_progress / float(timeout)) * 100)
-					percent = int((len(sourceDict) - len(info)) * 100 / len(sourceDict))
+					percent = int((len(threads) - len(info)) * 100 / len(threads))
 					if progressDialog != control.progressDialog and progressDialog != control.progressDialogBG:
 						progressDialog.update(max(1, percent), line1 + '[CR]' + line2 + '[CR]' + line3)
 					elif progressDialog != control.progressDialogBG: progressDialog.update(max(1, percent), line1 + '[CR]' + line2 + '[CR]' + line3)
@@ -856,7 +857,7 @@ class Sources:
 				except:
 					log_utils.error()
 					break
-				control.sleep(25)
+				control.sleep(100)
 			except: log_utils.error()
 		progressDialog.update(100, debrid_message)
 		del threads[:] # Make sure any remaining providers are stopped, only deletes threads not started yet.
@@ -894,7 +895,7 @@ class Sources:
 				try:
 					control.sleep(1000)
 					try:
-						if control.monitor.abortRequested(): return sysexit()
+						if control.monitor.abortRequested(): return
 						url = self.sourcesResolve(next_sources[i])
 						if not url:
 							if self.debuglog:
@@ -984,7 +985,7 @@ class Sources:
 				timestamp = cleandate.datetime_from_string(str(db_movie[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 				db_movie_valid = abs(self.time - timestamp) < single_expiry
 				if db_movie_valid:
-					sources = eval(db_movie[4])
+					sources = decode_value(db_movie[4])
 					return self.scraper_sources.extend(sources)
 		except: log_utils.error()
 		try:
@@ -993,7 +994,7 @@ class Sources:
 			if sources:
 				self.scraper_sources.extend(sources)
 				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_aliases Values (?, ?)''', (data.get('title', ''), repr(data.get('aliases', ''))))
-				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+				_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 		except: log_utils.error()
 
 	def getEpisodeSource(self, imdb, season, episode, data, source, call, pack):
@@ -1031,7 +1032,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_singleEpisodes[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_singleEpisodes_valid = abs(self.time - timestamp) < single_expiry
 					if db_singleEpisodes_valid:
-						sources = eval(db_singleEpisodes[4])
+						sources = decode_value(db_singleEpisodes[4])
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
 		elif pack == 'season': # seasonPacks db check
@@ -1041,7 +1042,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_seasonPacks[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_seasonPacks_valid = abs(self.time - timestamp) < season_expiry
 					if db_seasonPacks_valid:
-						sources = eval(db_seasonPacks[4])
+						sources = decode_value(db_seasonPacks[4])
 						sources = [i for i in sources if not 'episode_start' in i or i['episode_start'] <= int(episode) <= i['episode_end']] # filter out range items that do not apply to current episode for return
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
@@ -1052,7 +1053,7 @@ class Sources:
 					timestamp = cleandate.datetime_from_string(str(db_showPacks[5]), '%Y-%m-%d %H:%M:%S.%f', False)
 					db_showPacks_valid = abs(self.time - timestamp) < show_expiry
 					if db_showPacks_valid:
-						sources = eval(db_showPacks[4])
+						sources = decode_value(db_showPacks[4])
 						sources = [i for i in sources if i.get('last_season') >= int(season)] # filter out range items that do not apply to current season for return
 						return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
@@ -1062,7 +1063,7 @@ class Sources:
 				sources = []
 				sources = call().sources(data, self.hostprDict)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season, episode, repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season, episode, encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					return self.scraper_sources.extend(tag_sources(sources, data))
 				return
 			except: return log_utils.error()
@@ -1071,7 +1072,7 @@ class Sources:
 				sources = []
 				sources = call().sources_packs(data, self.hostprDict, bypass_filter=self.dev_disable_season_filter)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season,'', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, season,'', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					sources = [i for i in sources if not 'episode_start' in i or i['episode_start'] <= int(episode) <= i['episode_end']] # filter out range items that do not apply to current episode for return
 					return self.scraper_sources.extend(tag_sources(sources, data))
 				return
@@ -1081,7 +1082,7 @@ class Sources:
 				sources = []
 				sources = call().sources_packs(data, self.hostprDict, search_series=True, total_seasons=data.get('_scrape_total_seasons', self.total_seasons), bypass_filter=self.dev_disable_show_filter)
 				if sources:
-					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', repr(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
+					_write_provider_cache(dbcur, '''INSERT OR REPLACE INTO rel_src Values (?, ?, ?, ?, ?, ?)''', (source, imdb, '', '', encode_value(sources), datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")))
 					sources = [i for i in sources if i.get('last_season') >= int(season)] # filter out range items that do not apply to current season for return
 					return self.scraper_sources.extend(tag_sources(sources, data))
 			except: log_utils.error()
@@ -1114,6 +1115,8 @@ class Sources:
 						log_utils.log('tvshowtitle(%s) is a REBOOT, filtering for year match per enabled setting' % self.tvshowtitle, level= log_utils.LOGDEBUG)
 						self.sources = [i for i in self.sources if self.year in i.get('name')]
 				except: log_utils.error()
+			try: self.sources = self.calc_pack_size() # before the size filters, so packs are judged per episode
+			except: pass
 			if getSetting('source.filterebysize') == '1':
 				try:
 					episode_minSize, episode_maxSize = float(getSetting('source.min.epsize')), float(getSetting('source.max.epsize'))
@@ -1125,8 +1128,6 @@ class Sources:
 					max_size = (0.125 * (0.90 * float(getSetting('source.episode.linespeed', '20'))) * duration)/1000
 					self.sources = [i for i in self.sources if (i.get('size', 0) <= max_size)]
 				except: log_utils.error()
-			try: self.sources = self.calc_pack_size()
-			except: pass
 		for i in self.sources:
 			try:
 				if 'name_info' in i: info_string = getFileType(name_info=i.get('name_info'))
@@ -1173,7 +1174,7 @@ class Sources:
 		if getSetting('remove.audio.dts') == 'true': 
 			self.sources = [i for i in self.sources if ' DTS ' not in i.get('info', '')]
 		if getSetting('remove.audio.dtshd') == 'true': 
-			self.sources = [i for i in self.sources if ' DTS-HD ' not in i.get('info', '')]
+			self.sources = [i for i in self.sources if ' DTS-HD ' not in i.get('info', '').replace(' DTS-HD MA ', ' ')] # MA has its own setting
 		if getSetting('remove.audio.dtshdma') == 'true': 
 			self.sources = [i for i in self.sources if ' DTS-HD MA ' not in i.get('info', '')]
 		if getSetting('remove.audio.dtsx') == 'true': 
@@ -1397,68 +1398,49 @@ class Sources:
 			self.sources.sort(key=_sort_keys[_sort_order])
 
 		if getSetting('source.prioritize.av1') == 'true': # filter to place AV1 sources first
-			filter = []
-			filter += [i for i in self.sources if 'AV1' in i.get('info', '')]
-			filter += [i for i in self.sources if i not in filter]
-			self.sources = filter
+			self.sources.sort(key=lambda i: 'AV1' not in i.get('info', '')) # stable, keeps the order inside each group
 
 		if getSetting('source.prioritize.hevc') == 'true': # filter to place HEVC sources first
-			filter = []
-			filter += [i for i in self.sources if 'HEVC' in i.get('info', '')]
-			filter += [i for i in self.sources if i not in filter]
-			self.sources = filter
+			self.sources.sort(key=lambda i: 'HEVC' not in i.get('info', ''))
 
 		if getSetting('source.prioritize.hdrdv') == 'true': # filter to place HDR and DOLBY-VISION sources first
-			filter = []
-			#will need a new setting for put dolby above hdr
-			#filter += [i for i in self.sources if any(value in i.get('info', '') for value in (' HDR ', 'DOLBY-VISION'))]
-			if getSetting('source.prioritize.dolbyvisionfirst')=='true':
-				if not getSetting('remove.dolby.vision') == 'true':
-					filter += [i for i in self.sources if 'DOLBY-VISION' in i.get('info', '')] #dolby first... going to need to check on hdr to make sure it is not added twice
-				if not getSetting('remove.hdr') == 'true':
-					filter += [i for i in self.sources if ' HDR ' in i.get('info', '') and i not in filter] #warning about the spaces above.
-			else:
-				filter += [i for i in self.sources if any(value in i.get('info', '') for value in (' HDR ', 'DOLBY-VISION'))]
-			filter += [i for i in self.sources if i not in filter]
-			self.sources = filter
+			_dv_first = getSetting('source.prioritize.dolbyvisionfirst') == 'true'
+			_use_dv = not (_dv_first and getSetting('remove.dolby.vision') == 'true')
+			_use_hdr = not (_dv_first and getSetting('remove.hdr') == 'true')
+			def _hdr_rank(src):
+				info = src.get('info', '')
+				if _use_dv and 'DOLBY-VISION' in info: return 0
+				if _use_hdr and ' HDR ' in info: return 1 if _dv_first else 0 # the spaces matter, "HDRIP"
+				return 2
+			self.sources.sort(key=_hdr_rank)
 
 		if getSetting('cloud.sources.first') == 'true': # filter to place cloud files first
-			filter = []
-			filter += [i for i in self.sources if i['source'] == 'cloud']
-			filter += [i for i in self.sources if i not in filter]
-			self.sources = filter
+			self.sources.sort(key=lambda i: i['source'] != 'cloud')
 
 		self.sources = self.sources[:4000]
 		control.hide()
 		return self.sources
 
 	def filter_dupes(self):
-		filter = []
-		append = filter.append
-		remove = filter.remove
+		kept = {} # keyed by hash or link, a replaced entry moves to the end
 		log_dupes = getSetting('remove.duplicates.logging') == 'false'
-		for i in self.sources:
-			larger = False
-			a = i['url'].lower()
-			for sublist in filter:
-				try:
-					if i['source'] == 'cloud':
-						break
-					b = sublist['url'].lower()
-					if 'magnet:' in a:
-						if i['hash'].lower() in b:
-							if sublist['provider'] == 'torrentio' or (len(sublist['name']) > len(i['name']) and i['provider'] != 'torrentio'): # favor "torrentio" or keep matching hash with longer name for possible more info
-								larger = True
-								break
-							remove(sublist)
-							if log_dupes: log_utils.log('Removing %s - %s (DUPLICATE TORRENT) ALREADY IN :: %s' % (sublist['provider'], b, i['provider']), level=log_utils.LOGDEBUG)
-							break
-					elif a == b:
-						remove(sublist)
-						if log_dupes: log_utils.log('Removing %s - %s (DUPLICATE LINK) ALREADY IN :: %s' % (sublist['source'], i['url'], i['provider']), level=log_utils.LOGDEBUG)
-						break
-				except: log_utils.error('Error filter_dupes: ')
-			if not larger: append(i) # sublist['name'] len() was larger, or "torrentio" so do not append
+		for n, i in enumerate(self.sources):
+			key = ('unique', n)
+			try:
+				if i['source'] != 'cloud':
+					url = i['url'].lower()
+					is_magnet = 'magnet:' in url
+					key = i['hash'].lower() if is_magnet else url
+					old = kept.get(key)
+					if old:
+						if is_magnet and (old['provider'] == 'torrentio' or (len(old['name']) > len(i['name']) and i['provider'] != 'torrentio')): continue # favor "torrentio" or keep matching hash with longer name for possible more info
+						del kept[key]
+						if log_dupes: log_utils.log('Removing %s - %s (DUPLICATE) ALREADY IN :: %s' % (old['provider'], old['url'], i['provider']), level=log_utils.LOGDEBUG)
+			except:
+				log_utils.error('Error filter_dupes: ')
+				key = ('unique', n)
+			kept[key] = i
+		filter = list(kept.values())
 		item_title = homeWindow.getProperty(self.labelProperty)
 		if (self.mediatype == 'movie' or (self.mediatype == 'episode' and not self.enable_playnext)):
 			if getSetting('remove.duplicates.popup') != 'true':
@@ -1514,11 +1496,12 @@ class Sources:
 					progressDialog.update(int((100 / float(len(items))) * i), label)
 				except: progressDialog.update(int((100 / float(len(items))) * i), '[COLOR %s]Resolving...[/COLOR]%s' % (self.highlight_color, items[i]['name']))
 				try:
-					if control.monitor.abortRequested(): return sysexit()
+					if control.monitor.abortRequested(): return None
 					url = self.sourcesResolve(items[i])
 					# if not any(x in url.lower() for x in video_extensions):
 					if not playable_url(self.url, video_extensions):
 						log_utils.log('Playback not supported for (sourcesAutoPlay()): %s' % url, level=log_utils.LOGWARNING)
+						url = None
 						continue
 					if url:
 						break
@@ -1888,7 +1871,8 @@ class Sources:
 			else:
 				try:
 					from sys import path
-					path.append(control.transPath('special://home/addons/%s/lib' % getSetting('external_provider.module', '')))
+					module_path = control.transPath('special://home/addons/%s/lib' % getSetting('external_provider.module', ''))
+					if module_path not in path: path.append(module_path)
 					from importlib import import_module
 					fs_sources = getattr(import_module(getSetting('external_provider.name')), 'sources')
 					if self.all_providers == 'true':
@@ -1926,8 +1910,9 @@ class Sources:
 		def cache_prDict():
 			try:
 				hosts = []
-				for d in self.debrid_resolvers: hosts += d.get_hosts()[d.name]
-				return list(set(hosts))
+				for d in self.debrid_resolvers:
+					if hasattr(d, 'get_hosts'): hosts += (d.get_hosts() or {}).get(d.name, []) # TorBox and Offcloud have none
+				return list(set(hosts)) or premium_hosters.hostprDict
 			except: return premium_hosters.hostprDict
 		self.hostprDict = providerscache.get(cache_prDict, 168)
 		self.sourcecfDict = premium_hosters.sourcecfDict
@@ -2189,7 +2174,7 @@ class Sources:
 		if window is None: return
 		self.window = window
 		homeWindow.setProperty('umbrella.window_keep_alive', 'true')
-		while homeWindow.getProperty('umbrella.window_keep_alive') == 'true': control.sleep(200)
+		while homeWindow.getProperty('umbrella.window_keep_alive') == 'true' and not control.monitor.abortRequested(): control.sleep(200)
 		homeWindow.clearProperty('umbrella.window_keep_alive')
 		try: self.window.close()
 		except: pass

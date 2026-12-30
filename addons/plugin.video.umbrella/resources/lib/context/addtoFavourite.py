@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from ast import literal_eval
 import sys
 import xbmc
 try: #Py2
@@ -73,7 +74,7 @@ if __name__ == '__main__':
 			dbcon = database.connect(favouritesFile)
 			dbcur = dbcon.cursor()
 			items = dbcur.execute("SELECT * FROM %s" % content).fetchall()
-			items = [(i[0], eval(i[1])) for i in items]
+			items = [(i[0], literal_eval(i[1])) for i in items]
 		except: items = []
 		finally:
 			dbcur.close() ; dbcon.close()
@@ -89,7 +90,7 @@ if __name__ == '__main__':
 			dbcon = database.connect(favouritesFile)
 			dbcur = dbcon.cursor()
 			items = dbcur.execute("SELECT * FROM %s" % content).fetchall()
-			items = [(i[0], eval(i[1])) for i in items]
+			items = [(i[0], literal_eval(i[1])) for i in items]
 		except: items = []
 		finally:
 			dbcur.close() ; dbcon.close()
@@ -105,7 +106,7 @@ if __name__ == '__main__':
 			dbcon = database.connect(favouritesFile)
 			dbcur = dbcon.cursor()
 			items = dbcur.execute("SELECT * FROM %s" % content).fetchall()
-			items = [(i[0], i[1], i[2], eval(i[3])) for i in items]
+			items = [(i[0], i[1], i[2], literal_eval(i[3])) for i in items]
 		except: items = []
 		finally:
 			dbcur.close() ; dbcon.close()

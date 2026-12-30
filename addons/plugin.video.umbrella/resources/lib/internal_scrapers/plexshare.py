@@ -74,8 +74,10 @@ class source:
 				years = [str(int(year)-1), str(year), str(int(year)+1)]
 
 			try: results = requests.get(url,timeout=10)
-			except requests.exceptions.SSLError: 
-				results = requests.get(url, verify=False)
+			except requests.exceptions.SSLError:
+				from resources.lib.modules.utils import is_local_url
+				if not is_local_url(url): raise # the url carries the Plex token
+				results = requests.get(url, verify=False, timeout=20)
 
 			if episode_title:
 				results = re.findall(r'(<Video[^>]*type="episode"[^>]*>.*?</Video>)', results.text, flags=re.M | re.S)

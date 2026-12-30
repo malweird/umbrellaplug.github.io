@@ -38,7 +38,8 @@ class source:
 			# log_utils.log('query_list = %s' % query_list)
 			cloud_files = Premiumize().my_files_all()
 			if not cloud_files: return sources
-			cloud_files = [i for i in cloud_files if i['path'].lower().endswith(tuple(supported_video_extensions()))] # this only lets folder names thru with known video extensions..?
+			extensions = tuple(supported_video_extensions())
+			cloud_files = [i for i in cloud_files if i['path'].lower().endswith(extensions)] # this only lets folder names thru with known video extensions..?
 			if not cloud_files: return sources
 			ignoreM2ts = getSetting('pm_cloud.ignore.m2ts') == 'true'
 			extras_filter = cloud_utils.extras_filter()

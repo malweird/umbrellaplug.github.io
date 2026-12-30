@@ -108,6 +108,7 @@ class EasyNews:
 
 	def query_results_to_dialog(self, query):
 		from sys import argv
+		files = []
 		try:
 			syshandle = int(argv[1])
 			downloadMenu = control.lang(40048)

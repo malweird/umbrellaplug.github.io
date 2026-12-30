@@ -1,5 +1,6 @@
 import requests
-from sys import argv, exit as sysexit
+import sys
+from sys import exit as sysexit
 from threading import Thread
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlencode
@@ -54,7 +55,7 @@ class TorBox:
 		response = session.request(method, full_path, params=params, json=json, data=data, timeout=self.timeout)
 		try: response.raise_for_status()
 		except Exception as e: 
-			log_utils.log('torbox error', f"{e}\n{response.text}")
+			log_utils.log('torbox error: %s\n%s' % (e, response.text))
 		try: result = response.json()
 		except: result = {}
 		return result
@@ -176,8 +177,12 @@ class TorBox:
 		if not result['success']: return ''
 		return result['data'].get('torrent_id', '')
 
+	def _discard_unmatched(self, torrent_id):
+		if not self.store_to_cloud: Thread(target=self.delete_torrent, args=(torrent_id,)).start()
+		return None
+
 	def resolve_magnet(self, magnet_url, info_hash, season, episode, title, premiered=None):
-		from resources.lib.modules.source_utils import seas_ep_filter, extras_filter
+		from resources.lib.modules.source_utils import seas_ep_filter, extras_filter, is_episode_extra
 		torrent_id = None
 		try:
 			file_url, match = None, False
@@ -195,14 +200,14 @@ class TorBox:
 				{'link': '%d,%d' % (torrent_id, i['id']), 'filename': i['short_name'], 'size': i['size']}
 				for i in torrent_files if i['short_name'].lower().endswith(tuple(extensions))
 			]
-			if not selected_files: return None
+			if not selected_files: return self._discard_unmatched(torrent_id)
 			if season:
-				selected_files = [i for i in selected_files if seas_ep_filter(season, episode, i['filename'], premiered=premiered) and not any(x in i['filename'].lower() for x in extras_filtering_list)]
+				selected_files = [i for i in selected_files if seas_ep_filter(season, episode, i['filename'], premiered=premiered) and not is_episode_extra(season, episode, i['filename'], extras_filtering_list, premiered)]
 			else:
 				if self._m2ts_check(selected_files): raise Exception('_m2ts_check failed')
 				selected_files = [i for i in selected_files if not any(x in i['filename'] for x in extras_filtering_list)]
 				selected_files.sort(key=lambda k: k['size'], reverse=True)
-			if not selected_files: return None
+			if not selected_files: return self._discard_unmatched(torrent_id)
 			file_key = selected_files[0]['link']
 			
 			file_url = self.unrestrict_link(file_key)
@@ -420,7 +425,7 @@ class TorBox:
 		self._POST(self.remove_webdl, json=data)
 
 	def user_cloud_to_listItem(self, folder_id=None):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		quote_plus = requests.utils.quote
 		highlight_color = getSetting('highlight.color')
 		folder_str, deleteMenu = getLS(40046).upper(), getLS(40050)
@@ -496,7 +501,7 @@ class TorBox:
 			control.notification(title='TorBox', message='Unable to update Airlock', icon=tb_icon)
 
 	def browse_user_torrents(self, folder_id, mediatype):
-		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(argv[1])
+		sysaddon, syshandle = 'plugin://plugin.video.umbrella/', int(sys.argv[1])
 		quote_plus = requests.utils.quote
 		extensions = supported_video_extensions()
 		file_str, downloadMenu = getLS(40047).upper(), getLS(40048)
@@ -622,4 +627,4 @@ class TorBox:
 		for torrent in data:
 			name = torrent.get('name','Unknown')
 			request_id = torrent.get('id')
-			self.delete_torrent(request_id, name, multi=True)
+			self.delete_queued_torrent(request_id, name, multi=True)

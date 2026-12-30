@@ -40,12 +40,11 @@ class source:
 			
 			cloud_folders = RealDebrid().user_torrents()
 			cloud_folders2 = RealDebrid().user_downloads()
-			if not cloud_folders: return sources
-			cloud_folders = [i for i in cloud_folders if i['status'] == 'downloaded']
-			for x in cloud_folders2: cloud_folders.append(x)
+			cloud_folders = [i for i in (cloud_folders or []) if i['status'] == 'downloaded'] + list(cloud_folders2 or [])
 			if not cloud_folders: return sources
 			ignoreM2ts = getSetting('rd_cloud.ignore.m2ts') == 'true'
 			extras_filter = cloud_utils.extras_filter()
+			extensions = tuple(supported_video_extensions())
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error('RD_CLOUD: ')
@@ -57,7 +56,7 @@ class source:
 				if not cloud_utils.cloud_check_title(title, aliases, folder_name): continue
 				id = folder.get('id', '')
 				if folder.get('status', '') == '':
-					torrent_info = RealDebrid().download_info(id)
+					torrent_info = folder
 					folder_files = [{'id': 1, 'path': '/'+folder.get('filename'), 'bytes': folder.get('filesize'), 'download':folder.get('download'), 'selected': 1}]
 				else:
 					torrent_info = RealDebrid().torrent_info(id)
@@ -73,7 +72,7 @@ class source:
 					name = file.get('path').lstrip('/')
 					rt = cloud_utils.release_title_format(name)
 					if date_pattern and re.search(r'(?<!\d)\d{4}[.-]\d{2}[.-]\d{2}(?!\d)', rt) and not re.search(date_pattern, rt): continue
-					if not name.lower().endswith(tuple(supported_video_extensions())): continue
+					if not name.lower().endswith(extensions): continue
 					if any(value in rt for value in extras_filter): continue
 					if name.endswith('m2ts'):
 						if ignoreM2ts: continue

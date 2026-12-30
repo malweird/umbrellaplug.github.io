@@ -41,12 +41,12 @@ class Opensubs():
 			'Authorization': self.jwt_token,
 			'User-Agent': 'Umbrella v'+version
 			}
-			response = requests.get(url,headers=headers2)
+			response = requests.get(url,headers=headers2, timeout=20)
 			if response.status_code == 200:
 				return True
 			else:
 				url = base_url + '/login'
-				response2 = requests.post(url, headers=self.headers, json=data)
+				response2 = requests.post(url, headers=self.headers, json=data, timeout=20)
 				if response2.status_code == 200:
 					control.setSetting('opensubstoken', response2.json().get('token'))
 					return True
@@ -54,9 +54,11 @@ class Opensubs():
 					return False
 
 		else:
-			response = requests.post(url, headers=self.headers, json=data)
+			response = requests.post(url, headers=self.headers, json=data, timeout=20)
 			response = response.json()
-			control.setSetting('opensubstoken', response.get('token'))
+			token = response.get('token')
+			if not token: return False
+			control.setSetting('opensubstoken', token)
 			return True
 
 	def getSubs(self, title, imdb, year, season=None, episode=None):
@@ -72,7 +74,7 @@ class Opensubs():
 				'Authorization': self.jwt_token,
 				'User-Agent': 'Umbrella v'+version
 				}
-			response = requests.get(url,headers=headers)
+			response = requests.get(url,headers=headers, timeout=20)
 			response = response.json()
 			response = response['data']
 			results = []
@@ -112,7 +114,7 @@ class Opensubs():
 			data = {
 				"file_id": fileID,
 			}
-			response = requests.post(url, headers=headers, json=data)
+			response = requests.post(url, headers=headers, json=data, timeout=20)
 			response = response.json()
 			link = response.get('link')
 			from resources.lib.modules import log_utils
@@ -135,7 +137,7 @@ class Opensubs():
 			'Content-Type': 'application/json',
 			'Api-Key': api_key,
 			'User-Agent': 'Umbrella v'+version}
-			response = requests.post(url,headers=headers, json=data)
+			response = requests.post(url,headers=headers, json=data, timeout=20)
 			response = response.json()
 			responseUser = response.get('user')
 			responseToken = response.get('token')

@@ -98,6 +98,7 @@ class source:
 				t.join(timeout=max(0, deadline - gettime()))
 			if not folders: return sources
 			extras_filter = cloud_utils.extras_filter()
+			extensions = tuple(supported_video_extensions())
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error('TB_CLOUD: ')
@@ -111,7 +112,7 @@ class source:
 				request_id = folder.get('id', '')
 				folder_files = folder.get('files')
 				if not folder_files:
-					torrent_func = TorBox().user_cloud_usenet if mediatype == 'usenet' else TorBox().user_cloud
+					torrent_func = {'usenet': TorBox().user_cloud_usenet, 'webdl': TorBox().user_cloud_webdl}.get(mediatype, TorBox().user_cloud)
 					result = torrent_func(request_id)
 					if not result or not isinstance(result.get('data'), dict): continue
 					folder_files = result['data'].get('files', [])
@@ -122,7 +123,7 @@ class source:
 				continue
 
 			video_files = [item for item in folder_files
-					if item.get('short_name', '').lower().endswith(tuple(supported_video_extensions()))]
+					if item.get('short_name', '').lower().endswith(extensions)]
 			if ('tvshowtitle' in data and len(video_files) > 1
 					and _folder_matches_show(title, aliases, folder_name, self.year)
 					and _folder_contains_episode(folder_name, video_files, self.season, self.episode)):
@@ -242,6 +243,7 @@ class source:
 		try:
 			url, mediatype = url.rsplit(',', 1)
 			if mediatype == 'usenet': url = cache.get(TorBox().unrestrict_usenet, 1, url)
+			elif mediatype == 'webdl': url = cache.get(TorBox().unrestrict_webdl, 1, url)
 			else: url = cache.get(TorBox().unrestrict_link, 1, url)
 			return url
 		except:

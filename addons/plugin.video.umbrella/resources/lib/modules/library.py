@@ -3,6 +3,7 @@
 	Umbrella Add-on
 """
 
+from ast import literal_eval
 from datetime import datetime, timedelta
 from json import loads as jsloads
 import re
@@ -21,7 +22,7 @@ from resources.lib.modules import trakt
 
 
 folder_setup = False
-service_update = control.setting('library.service.update') == 'true'
+service_update = True # False once the user declines in this session; the setting itself is read live
 service_notification = control.setting('library.service.notification') == 'true'
 general_notification = control.setting('library.general.notification') == 'true'
 include_unaired = control.setting('library.include_unaired') == 'true'
@@ -36,6 +37,34 @@ if use_tmdb:
 else:
 	tmdb_base = "https://api.themoviedb.org"
 
+def _tmdb_all_pages(indexer, url, max_pages=100):
+	"""Every item of a paged TMDb list; tmdb_list() alone returns only the first page."""
+	items, seen = [], set()
+	if 'page=' not in url: url = url + ('&' if '?' in url else '?') + 'page=1'
+	while url and url not in seen and len(seen) < max_pages:
+		seen.add(url)
+		page = indexer().tmdb_list(url)
+		if not page or isinstance(page, str): break
+		items += page
+		url = page[0].get('next')
+	return items
+
+def _tmdb_v4_list(tmdb, url, max_pages=100):
+	"""A v4 list can mix movies and shows, and is paged."""
+	items, page, total, base = [], 1, 1, url.split('?')[0]
+	while page <= min(total, max_pages):
+		page_url = '%s?page=%s' % (base, page)
+		raw = tmdb.Movies().get_v4_request(page_url)
+		if not isinstance(raw, dict): break
+		total = int(raw.get('total_pages') or 1)
+		kinds = {i.get('media_type') for i in raw.get('results') or []}
+		if kinds - {'tv'}:
+			for i in tmdb.Movies().tmdb_collections_list(page_url) or []: items.append(dict(i, mediatype='movie'))
+		if kinds - {'movie'}:
+			for i in tmdb.TVshows().tmdb_collections_list(page_url) or []: items.append(dict(i, mediatype='tvshow', imdb=i.get('imdb', '')))
+		page += 1
+	return items
+
 class lib_tools:
 	@staticmethod
 	def create_folder(folder):
@@ -43,13 +72,13 @@ class lib_tools:
 			folder = control.legalFilename(folder)
 			control.makeFile(folder)
 			try:
-				if 'ftp://' not in folder: raise Exception()
-				from ftplib import FTP
-				ftparg = re.compile(r'ftp://(.+?):(.+?)@(.+?):?(\d+)?/(.+/?)').findall(folder)
-				ftp = FTP(ftparg[0][2], ftparg[0][0], ftparg[0][1])
-				try: ftp.cwd(ftparg[0][4])
-				except: ftp.mkd(ftparg[0][4])
-				ftp.quit()
+				if 'ftp://' in folder:
+					from ftplib import FTP
+					ftparg = re.compile(r'ftp://(.+?):(.+?)@(.+?):?(\d+)?/(.+/?)').findall(folder)
+					ftp = FTP(ftparg[0][2], ftparg[0][0], ftparg[0][1])
+					try: ftp.cwd(ftparg[0][4])
+					except: ftp.mkd(ftparg[0][4])
+					ftp.quit()
 			except: log_utils.error()
 		except: log_utils.error()
 
@@ -197,7 +226,9 @@ class lib_tools:
 				if not check:
 					if control.monitor.waitForAbort(10): break
 					continue
-				if (control.player.isPlaying() or control.condVisibility('Library.IsScanningVideo')): continue
+				if (control.player.isPlaying() or control.condVisibility('Library.IsScanningVideo')):
+					if control.monitor.waitForAbort(10): break # without a wait this spins a core for the whole film
+					continue
 				last_service = datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')
 				last_service_setting = datetime.now().strftime('%Y-%m-%d %H:%M')
 				control.homeWindow.setProperty(self.property, last_service)
@@ -228,6 +259,7 @@ class lib_tools:
 				#if control.monitor.waitForAbort(120): break
 			except:
 				log_utils.error()
+				if control.monitor.waitForAbort(60): break
     
 	def importNow(self, selected_items, select=True, service='Trakt', source_service=None):
 
@@ -242,6 +274,8 @@ class lib_tools:
 				if select: self.updateTrackingLists(selected_items, source_service, replace=False)
 			elif service == 'PunchPlay':
 				if select: self.updatePunchPlayLists(selected_items, replace=False)
+			elif service in ('MDBList', 'TMDb'): # updateLists() below replaces every saved Trakt list
+				if select: self.addImportLists(selected_items)
 			else:
 				allTraktItems = lib_tools().getAllTraktLists()
 				if select: lib_tools().updateLists(selected_items, allTraktItems)
@@ -259,6 +293,18 @@ class lib_tools:
 			log_utils.error()
 			if service_notification:
 				control.notification(message='%s Import Error.' % service)
+
+	def addImportLists(self, items):
+		"""Add lists to the auto-import table, leaving the ones already there."""
+		control.makeFile(control.dataPath)
+		dbcon = database.connect(control.libcacheFile)
+		try:
+			with dbcon:
+				dbcon.execute('''CREATE TABLE IF NOT EXISTS lists (type TEXT, list_name TEXT, url TEXT, UNIQUE(type, list_name, url));''')
+				for i in items or []:
+					dbcon.execute('''DELETE FROM lists WHERE url=?''', (i['url'],))
+					dbcon.execute('''INSERT INTO lists Values (?, ?, ?)''', (i['type'], i['list_name'], i['url']))
+		finally: dbcon.close()
 
 	def clearListfromDB(self, listId):
 		try:
@@ -1231,7 +1277,7 @@ class libmovies:
 				if 'trakt' in url and type=="mixed":
 					from resources.lib.modules import trakt as trakt_api
 					raw_movies = trakt_api.get_all_pages(url) or []
-					shows_url = url.split('movies')[0] + 'shows'
+					shows_url = url.rsplit('movies', 1)[0] + 'shows'
 					raw_shows = trakt_api.get_all_pages(shows_url) or []
 					log_utils.log('[ plugin.video.umbrella ] list_update: "%s" fetched %d movies + %d shows from Trakt (all pages)' % (list_name, len(raw_movies), len(raw_shows)), level=log_utils.LOGINFO)
 					items = []
@@ -1269,7 +1315,8 @@ class libmovies:
 					items = self.checkListDB(items, url)
 				if 'themoviedb' in url:
 					from resources.lib.indexers import tmdb
-					if '/list/' not in url: items = tmdb.Movies().tmdb_list(url)
+					if '/list/' not in url: items = _tmdb_all_pages(tmdb.Movies, url)
+					elif '/4/list/' in url: items = _tmdb_v4_list(tmdb, url)
 					else: items = tmdb.Movies().tmdb_collections_list(url)
 				if 'api.mdblist.com' in url:
 					if type == 'mixed':
@@ -1493,7 +1540,7 @@ class libmovies:
 				if 'tmdb_favorites' in url: 
 					url = tmdb_base+'/3/account/{account_id}/favorite/movies?api_key=%s&session_id=%s' % ('%s', tmdb_session_id) 
 				from resources.lib.indexers import tmdb
-				items = tmdb.Movies().tmdb_list(url)
+				items = _tmdb_all_pages(tmdb.Movies, url)
 			if (all(i in url for i in ('themoviedb', '/list/'))):
 				url = url.split('&sort_by')[0]
 				from resources.lib.indexers import tmdb
@@ -1640,7 +1687,7 @@ class libtvshows:
 					items = libmovies().checkListDB(items, url)
 				if 'themoviedb' in url:
 					from resources.lib.indexers import tmdb
-					if '/list/' not in url: items = tmdb.TVshows().tmdb_list(url)
+					if '/list/' not in url: items = _tmdb_all_pages(tmdb.TVshows, url)
 					else: items = tmdb.TVshows().tmdb_collections_list(url)
 				if 'api.mdblist.com' in url:
 					from resources.lib.menus import tvshows
@@ -1680,7 +1727,7 @@ class libtvshows:
 				return newEpisode
 			try: items = [{'title': i['title'], 'year': i['year'], 'imdb': i['imdb'], 'tmdb': i['tmdb'], 'tvdb': i['tvdb'], 'season': i['season'], 'episode': i['episode'], 'tvshowtitle': i['tvshowtitle'], 'premiered': i['premiered']} for i in items]
 			except: items = []
-			if not items: return False
+			if not items: continue
 			for i in items:
 				premiered = i.get('premiered', '')
 				if premiered:
@@ -1689,8 +1736,7 @@ class libtvshows:
 					lastimport_d = datetime(*[int(x) for x in lastimportshort.split('-')]).date()
 					if premiered_d < datetime.now().date() and premiered_d > lastimport_d:
 						return True
-				else:
-					return False
+		return False
 
 	def add(self, tvshowtitle, year, imdb, tmdb, tvdb, range=False):
 		try:
@@ -1709,7 +1755,7 @@ class libtvshows:
 				except: return log_utils.error()
 				try: items = [{'title': i['title'], 'year': i['year'], 'imdb': i['imdb'], 'tmdb': i['tmdb'], 'tvdb': i['tvdb'], 'season': i['season'], 'episode': i['episode'], 'tvshowtitle': i['tvshowtitle'], 'premiered': i['premiered']} for i in items]
 				except: items = []
-				if not items: return
+				if not items: continue # announced season without episodes yet
 				try:
 					if self.dupe_chk != 'true': raise Exception()
 					id = [items[0]['imdb'], items[0]['tvdb']] # imdbnumber is all that it compares from kodi library
@@ -1810,7 +1856,7 @@ class libtvshows:
 				if 'tmdb_favorites' in url: 
 					url = tmdb_base+'/3/account/{account_id}/favorite/tv?api_key=%s&session_id=%s' % ('%s', tmdb_session_id) 
 				from resources.lib.indexers import tmdb
-				items = tmdb.TVshows().tmdb_list(url)
+				items = _tmdb_all_pages(tmdb.TVshows, url)
 			if (all(i in url for i in ('themoviedb', '/list/'))):
 				url = url.split('&sort_by')[0]
 				from resources.lib.indexers import tmdb
@@ -1961,9 +2007,10 @@ class libepisodes:
 				try: dbcur.close() ; dbcon.close()
 				except: pass
 				return sysexit()
+			show_key = item['tvdb'] or item['imdb'] or item['tmdb'] # a blank tvdb was shared by unrelated shows
 			try:
-				fetch = dbcur.execute('''SELECT * FROM tvshows WHERE id=?''', (item['tvdb'],)).fetchone()
-				if fetch: it = eval(fetch[1])
+				fetch = dbcur.execute('''SELECT * FROM tvshows WHERE id=?''', (show_key,)).fetchone() if show_key else None
+				if fetch: it = literal_eval(fetch[1])
 			except: log_utils.error()
 			try:
 				if it: raise Exception()
@@ -1976,8 +2023,8 @@ class libepisodes:
 					it += [{'tvshowtitle': i['tvshowtitle'], 'status': status, 'title': i['title'], 'year': i['year'], 'imdb': i['imdb'], 'tmdb': i['tmdb'], 'tvdb': i['tvdb'], 'season': i['season'], 'episode': i['episode'], 'premiered': i['premiered']} for i in episodes]
 					# it += [{'tvshowtitle': i['tvshowtitle'], 'status': status, 'title': i['title'], 'year': i['year'], 'imdb': i['imdb'], 'tmdb': i['tmdb'], 'tvdb': i['tvdb'], 'season': i['season'], 'episode': i['episode'], 'premiered': i['premiered'], 'aliases': i['aliases'], 'country_codes': i['country_codes']} for i in episodes]
 				# if not status or any(value in status for value in ('continuing', 'returning series')): raise Exception() # only write db entry for completed(Ended) shows
-				if status == 'ended':
-					dbcur.execute('''INSERT INTO tvshows Values (?, ?)''', (item['tvdb'], repr(it)))
+				if status == 'ended' and show_key:
+					dbcur.execute('''INSERT INTO tvshows Values (?, ?)''', (show_key, repr(it)))
 					dbcur.connection.commit()
 			except: log_utils.error()
 			try:

@@ -12,6 +12,7 @@ from urllib.parse import quote_plus
 from resources.lib.database import cache, metacache, fanarttv_cache
 from resources.lib.indexers.tmdb import TVshows as tmdb_indexer
 from resources.lib.indexers.fanarttv import FanartTv
+from resources.lib.modules import log_utils
 from resources.lib.modules.network_art import network_icon
 from resources.lib.modules import client
 from resources.lib.modules.control import notification, sleep, apiLanguage, setting as getSetting
@@ -31,16 +32,12 @@ class TVMaze:
 
 	def get_request(self,url): # API calls are rate limited to allow at least 20 calls every 10 seconds per IP address
 		try:
-			try:
-				response = session.get(url, timeout=20)
-			except requests.exceptions.SSLError:
-				response = session.get(url, verify=False)
-		except requests.exceptions.ConnectionError:
+			response = session.get(url, timeout=20)
+		except requests.exceptions.RequestException: # includes certificate errors, never retried unverified
 			return notification(message=32024)
 		if response.status_code in (200, 201): return response.json()
 		elif response.status_code == 404:
 			if getSetting('debug.level') == '1':
-				from resources.lib.modules import log_utils
 				log_utils.log('TVMAZE get_request() failed: (404:NOT FOUND) - URL: %s' % url, __name__, level=log_utils.LOGDEBUG)
 		elif 'Retry-After' in response.headers: # API REQUESTS ARE BEING THROTTLED, INTRODUCE WAIT TIME
 			throttleTime = response.headers['Retry-After']
@@ -49,7 +46,6 @@ class TVMaze:
 			return self.get_request(url)
 		else:
 			if getSetting('debug.level') == '1':
-				from resources.lib.modules import log_utils
 				log_utils.log('TVMaze get_request() failed: URL: %s\n                       msg : TVMaze Response: %s' % (
 					url, response.text), __name__, log_utils.LOGDEBUG)
 			return None
@@ -92,7 +88,6 @@ class TVshows(TVMaze):
 			items = items[:list_count]
 			sortList = items
 		except:
-			from resources.lib.modules import log_utils
 			log_utils.error()
 			return
 
@@ -123,7 +118,7 @@ class TVshows(TVMaze):
 				if values['genre'] == []: values['genre'] = 'NA'
 				values['duration'] = int(item.get('runtime', '')) * 60 if item.get('runtime') else ''
 				values['rating'] = str(item.get('rating').get('average', '')) if item.get('rating').get('average') else ''
-				values['plot'] = client.cleanHTML(item['summary'])
+				values['plot'] = client.cleanHTML(item.get('summary') or '')
 				values['status'] = item.get('status', '')
 				values['castandart'] = []
 				for person in item['_embedded']['cast']:
@@ -182,7 +177,6 @@ class TVshows(TVMaze):
 				self.meta = [i for i in self.meta if i.get('tmdb')] # without this ui removed missing tmdb but it still writes these cases to metacache?
 				metacache.insert(self.meta)
 			except:
-				from resources.lib.modules import log_utils
 				log_utils.error()
 		try:
 			threads = []

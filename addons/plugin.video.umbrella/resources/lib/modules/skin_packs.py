@@ -49,7 +49,7 @@ class iconPackHandler:
 		#we need to walk the directory now and get all the pre-installed skin packs
 		try:
 			import requests
-			repo_xml = requests.get('https://raw.githubusercontent.com/umbrellaplug/umbrellaplug.github.io/master/matrix/xml/skinpack/Skins.xml')
+			repo_xml = requests.get('https://raw.githubusercontent.com/umbrellaplug/umbrellaplug.github.io/master/matrix/xml/skinpack/Skins.xml', timeout=20)
 			if not repo_xml.status_code == 200:
 				from resources.lib.modules import log_utils
 				return log_utils.log('Could not connect to remote repo XML: status code = %s' % repo_xml.status_code, level=log_utils.LOGINFO)
@@ -85,7 +85,7 @@ class iconPackHandler:
 	def download_skin_pack(self, skinpack, url, imageurl):
 		def download_and_unzip(url):
 			try:
-				http_response = urlopen(url)
+				http_response = urlopen(url, timeout=30)
 				control.notification(title='Downloading', message='Downloading icon package.', icon=imageurl, time=3000)
 				zipfile = ZipFile(BytesIO(http_response.read()))
 				dest = control.userIconFolders()
@@ -93,6 +93,7 @@ class iconPackHandler:
 					xbmcvfs.mkdirs(dest)
 				zipfile.extractall(path=dest)
 			except:
+				control.hide()
 				return control.notification(title='Download Issue', message='There was an issue downloading skin package.', icon=imageurl, time=3000)
 			control.hide()
 			if not control.yesnoDialog(getLS(40386), '', ''): return self.show_skin_packs()

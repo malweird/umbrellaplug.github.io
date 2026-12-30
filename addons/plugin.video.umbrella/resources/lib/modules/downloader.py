@@ -6,14 +6,32 @@
 import os
 import re
 import ssl
+import certifi
 from urllib.parse import parse_qsl, urlparse, unquote
 from urllib.request import urlopen, Request
 from resources.lib.modules import control
 from resources.lib.modules import log_utils
+from resources.lib.modules.utils import is_local_url
 homeWindow = control.homeWindow
-ctx = ssl.SSLContext(ssl.PROTOCOL_SSLv23)
 levels =['../../../..', '../../..', '../..', '..']
 video_extensions = ('.3gp', '.avi', '.divx', '.flv', '.m4v', '.mp4', '.mpeg', '.mpg', '.m2ts', '.mov', '.mkv', '.wmv', '.webm', '.xvid')
+
+
+ILLEGAL_CHARS = str.maketrans('', '', r'\/:*?"<>|')
+
+
+def clean_filename(name):
+	# Also keeps provider supplied names from leaving the download folder.
+	return name.translate(ILLEGAL_CHARS).strip().strip('.')
+
+
+def _ssl_context(url):
+	# Local servers (Plex) use self-signed certificates; anything on the internet must be verified.
+	context = ssl.create_default_context(cafile=certifi.where())
+	if is_local_url(url):
+		context.check_hostname = False
+		context.verify_mode = ssl.CERT_NONE
+	return context
 
 
 def report_failure(title, message):
@@ -52,8 +70,7 @@ def download(name, image, url, meta_name=None, pack=None, no_confirm=False):
 			name = name.replace(':','')
 		except:
 			pass
-		try: transname = name.translate((None, r'\/:*?"<>|')).strip('.').replace(':', '')
-		except: transname = name.translate(name.maketrans('', '', r'\/:*?"<>|')).strip('.').replace(':', '')  # maketrans() is in string module for py2
+		transname = clean_filename(name)
 		# for i in video_extensions: transname = transname.rstrip(i)
 		# if pack == 'season':
 		if pack in ('season', 'show'):
@@ -69,10 +86,7 @@ def download(name, image, url, meta_name=None, pack=None, no_confirm=False):
 					except: 
 						content = ()
 						if file_format == '0':
-							try:
-								transname = meta_name.translate((None, r'\/:*?"<>|')).strip('.').replace(':', '')
-							except:
-								transname = meta_name.translate(meta_name.maketrans('', '', r'\/:*?"<>|')).strip('.').replace(':', '')
+							transname = clean_filename(meta_name)
 			if control.setting('debug.level') == '1':
 				log_utils.log('content: %s' % str(content), __name__)
 			# transname = url.rsplit('/', 1)[1].split('|')[0]
@@ -86,17 +100,15 @@ def download(name, image, url, meta_name=None, pack=None, no_confirm=False):
 			try: content = re.search(r'(.+?)\sS(\d*)E(\d*)$', meta_name, re.I).groups()
 			except: content = ()
 			if file_format == '0':
-				try:
-					transname = meta_name.translate((None, r'\/:*?"<>|')).strip('.').replace(':', '')
-				except: transname = meta_name.translate(meta_name.maketrans('', '', r'\/:*?"<>|')).strip('.').replace(':', '')
+				transname = clean_filename(meta_name)
 		else:
 			try: content = re.search(r'(.+?)(?:|\.| - |-|.-.|\s)(?:S|s|\s|\.)(\d{1,2})(?!\d)(?:|\.| - |-|.-.|x|\s)(?:E|e|\s|.)([0-2]{1}[0-9]{1})(?!\w)', name.replace('\'', ''), re.I).groups()
 			except: content = ()
 		if control.setting('debug.level') == '1':
 			log_utils.log('content: %s' % str(content), __name__)
 
-		for i in video_extensions: transname = transname.replace(i, "")
-		transname = transname.replace(':','')
+		if transname.lower().endswith(video_extensions): transname = os.path.splitext(transname)[0]
+		transname = clean_filename(transname)
 
 
 		if len(content) == 0:
@@ -107,11 +119,7 @@ def download(name, image, url, meta_name=None, pack=None, no_confirm=False):
 				except: pass
 			control.makeFile(dest)
 			if meta_name:
-				try:
-					meta_trans = meta_name.translate((None, r'\/:*?"<>|')).strip('.').replace(':', '')
-					dest = os.path.join(dest, meta_trans)
-				except:
-					dest = os.path.join(dest, meta_name.translate(meta_name.maketrans('', '', r'\/:*?"<>|')).strip('.').replace(':', ''))
+				dest = os.path.join(dest, clean_filename(meta_name))
 			else:
 				try: movie_info = re.search(r'(.+?)(?:\.{0,1}-{0,1}\.{0,1}|\s*)(?:|\(|\[|\.)((?:19|20)(?:[0-9]{2}))', name.replace('\'', '')).groups()
 				except: movie_info = ()
@@ -139,8 +147,7 @@ def download(name, image, url, meta_name=None, pack=None, no_confirm=False):
 					log_utils.error()
 					pass
 			control.makeFile(dest)
-			try: transtvshowtitle = content[0].translate((None, r'\/:*?"<>|')).strip('.').replace('.', ' ').replace(':', '')
-			except: transtvshowtitle = content[0].translate(content[0].maketrans('', '', r'\/:*?"<>|')).strip('.').replace('.', ' ').replace(':', '')
+			transtvshowtitle = clean_filename(content[0]).replace('.', ' ')
 			if not meta_name:
 				transtvshowtitle = titlecase(re.sub(r'[^A-Za-z0-9\s-]+', ' ', transtvshowtitle))
 			dest = os.path.join(dest, transtvshowtitle)
@@ -217,7 +224,7 @@ def download_pack(name, image, info):
 	control.hide()
 
 	if control.yesnoDialog(
-		'%d files  |  %.2f GB total' % (len(video_files), total_size / float(1073741824)),
+		'%d files  |  %.2f GB total' % (len(video_files), total_size),
 		'Pack: %s' % name,
 		'Download all files?',
 		'[B]Download Pack[/B]', 'Download', 'Cancel'
@@ -260,7 +267,7 @@ def download_pack(name, image, info):
 def getResponse(url, headers, size):
 	headers = dict(headers)
 	if size > 0: headers['Range'] = 'bytes=%d-' % int(size)
-	return urlopen(Request(url, headers=headers), context=ctx, timeout=30)
+	return urlopen(Request(url, headers=headers), context=_ssl_context(url) if url.lower().startswith('https') else None, timeout=30)
 
 
 def done(title, dest, downloaded):
@@ -470,16 +477,14 @@ def createStrm(name, image, url, meta_name=None):
 	try:
 		url = url.split('|')[0]
 		file_format = control.setting('downloads.file.format')
-		try: transname = name.translate(None, r'\/:*?"<>|').strip('.')
-		except: transname = name.translate(name.maketrans('', '', r'\/:*?"<>|')).strip('.')  # maketrans() is in string module for py2
+		transname = clean_filename(name)
 		ext_list = ('.3gp', '.divx', '.xvid', '.m4v', '.mp4', '.mpeg', '.mpg', '.m2ts', '.mov', '.mkv', '.flv', '.avi', '.wmv', '.webm')
-		for i in ext_list: transname = transname.rstrip(i)
+		if transname.lower().endswith(ext_list): transname = os.path.splitext(transname)[0]
 		if meta_name:
 			try: content = re.search(r'(.+?)\sS(\d*)E\d*$', meta_name).groups()
 			except: content = ()
 			if file_format == '0':
-				try: transname = meta_name.translate(None, r'\/:*?"<>|').strip('.')
-				except: transname = meta_name.translate(meta_name.maketrans('', '', r'\/:*?"<>|')).strip('.')
+				transname = clean_filename(meta_name)
 		else:
 			try: content = re.search(r'(.+?)(?:|\.| - |-|.-.|\s)(?:S|s|\s|\.)(\d{1,2})(?!\d)(?:|\.| - |-|.-.|x|\s)(?:E|e|\s|.)([0-2]{1}[0-9]{1})(?!\w)', name.replace('\'', '')).groups()
 			except: content = ()
@@ -491,8 +496,7 @@ def createStrm(name, image, url, meta_name=None):
 				except: pass
 			control.makeFile(dest)
 			if meta_name:
-				try: dest = os.path.join(dest, meta_name.translate(None, r'\/:*?"<>|').strip('.'))
-				except: dest = os.path.join(dest, meta_name.translate(meta_name.maketrans('', '', r'\/:*?"<>|')).strip('.'))
+				dest = os.path.join(dest, clean_filename(meta_name))
 			else:
 				try: movie_info = re.search(r'(.+?)(?:\.{0,1}-{0,1}\.{0,1}|\s*)(?:|\(|\[|\.)((?:19|20)(?:[0-9]{2}))', name.replace('\'', '')).groups()
 				except: movie_info = ()
@@ -510,8 +514,7 @@ def createStrm(name, image, url, meta_name=None):
 				try: control.makeFile(os.path.abspath(os.path.join(dest, level)))
 				except: pass
 			control.makeFile(dest)
-			try: transtvshowtitle = content[0].translate(None, r'\/:*?"<>|').strip('.').replace('.', ' ')
-			except: transtvshowtitle = content[0].translate(content[0].maketrans('', '', r'\/:*?"<>|')).strip('.').replace('.', ' ')
+			transtvshowtitle = clean_filename(content[0]).replace('.', ' ')
 			if not meta_name:
 				transtvshowtitle = titlecase(re.sub(r'[^A-Za-z0-9\s-]+', ' ', transtvshowtitle))
 			dest = os.path.join(dest, transtvshowtitle)

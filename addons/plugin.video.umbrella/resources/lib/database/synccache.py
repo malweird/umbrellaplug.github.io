@@ -104,18 +104,19 @@ def read(connect, key):
 	return decode_value(row[0]), row[1]
 
 
-def write_encoded(connect, key, encoded):
+def write_encoded(connect, key, encoded, stamp=None):
 	dbcon, dbcur = _open(connect)
 	try:
 		dbcur.execute('''CREATE TABLE IF NOT EXISTS watched (key TEXT, value TEXT, date INTEGER, UNIQUE(key));''')
-		dbcur.execute('''INSERT OR REPLACE INTO watched Values (?, ?, ?)''', (KEY_PREFIX + key, encoded, int(time())))
+		dbcur.execute('''INSERT OR REPLACE INTO watched Values (?, ?, ?)''', (KEY_PREFIX + key, encoded, int(time()) if stamp is None else int(stamp)))
 		dbcur.execute('''DELETE FROM watched WHERE key=?''', (key,))
 		dbcon.commit()
 	finally: _close(dbcur, dbcon)
 
 
-def write(connect, key, obj):
-	write_encoded(connect, key, encode_value(obj))
+def write(connect, key, obj, stamp=None):
+	"""stamp keeps an existing date: a local edit must not look like a completed remote sync."""
+	write_encoded(connect, key, encode_value(obj), stamp)
 
 
 def write_text(connect, key, text):

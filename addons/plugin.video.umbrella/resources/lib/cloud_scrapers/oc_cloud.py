@@ -40,6 +40,7 @@ class source:
 			cloud_folders = [i for i in cloud_folders if i['status'] == 'downloaded']
 			if not cloud_folders: return sources
 			extras_filter = cloud_utils.extras_filter()
+			extensions = tuple(supported_video_extensions())
 		except:
 			from resources.lib.modules import log_utils
 			log_utils.error('OC_CLOUD: ')
@@ -50,19 +51,21 @@ class source:
 				folder_name = folder.get('fileName', '')
 				if not cloud_utils.cloud_check_title(title, aliases, folder_name): continue
 				request_id = folder.get('requestId', '')
-				if not folder.get('isDirectory'): folder_files = [Offcloud().build_url(folder['server'], folder['requestId'], folder['fileName'])]
-				else: folder_files = Offcloud().torrent_info(request_id)
+				folder_files = Offcloud().torrent_info(request_id)
+				if not isinstance(folder_files, list) or not folder_files: # single file item
+					folder_files = Offcloud()._POST(Offcloud.cache_download, data={'url': folder.get('originalLink')}) if folder.get('originalLink') else []
+					folder_files = [i['url'] for i in folder_files if i.get('url')] if isinstance(folder_files, list) else []
 			except:
 				from resources.lib.modules import log_utils
 				log_utils.error('OC_CLOUD: ')
-				return sources
+				continue
 
 			for file in folder_files:
 				try:
 					name = file.split('/')[-1]
 					rt = cloud_utils.release_title_format(name)
 					if date_pattern and re.search(r'(?<!\d)\d{4}[.-]\d{2}[.-]\d{2}(?!\d)', rt) and not re.search(date_pattern, rt): continue
-					if not name.lower().endswith(tuple(supported_video_extensions())): continue
+					if not name.lower().endswith(extensions): continue
 					if any(value in rt for value in extras_filter): continue
 					if name.endswith('m2ts'):
 						continue

@@ -6,6 +6,7 @@
 
 from datetime import datetime
 import time
+from threading import Lock
 from resources.lib.modules.lazy_network import requests, LazySession
 from urllib.parse import urljoin, urlencode, quote_plus, urlsplit
 from json import dumps as jsdumps
@@ -46,7 +47,7 @@ def getScrobIndicatorsInfo():
 
 #### Core request ####
 
-def getScrob(url, post=None, method=None, auth='api_key', silent=False, _retried=False):
+def getScrob(url, post=None, method=None, auth='api_key', silent=False, _retried=False, _throttled=0):
 	
 	try:
 		global _last_request_time
@@ -93,21 +94,24 @@ def getScrob(url, post=None, method=None, auth='api_key', silent=False, _retried
 					raise
 		status_code = response.status_code
 		if status_code == 429:
-			if 'Retry-After' in response.headers:
-				throttleTime = response.headers['Retry-After']
-				control.sleep((int(throttleTime) + 1) * 1000)
-				return getScrob(url, post=post, method=method, auth=auth, silent=silent, _retried=_retried)
+			try: throttleTime = int(float(response.headers.get('Retry-After', '')))
+			except ValueError: throttleTime = None
+			if throttleTime is not None and throttleTime <= 60 and _throttled < 2:
+				control.sleep((throttleTime + 1) * 1000)
+				if control.monitor.abortRequested(): return None
+				return getScrob(url, post=post, method=method, auth=auth, silent=silent, _retried=_retried, _throttled=_throttled + 1)
 		if status_code == 401:
 			if token and not _retried:
 				setSetting('scrob.accesstoken', '')
 				setSetting('scrob.tokenexpiry', '')
-				return getScrob(url, post=post, method=method, auth=auth, silent=silent, _retried=True)
+				control.make_settings_dict() # or the retry reads, and resends, the rejected token
+				return getScrob(url, post=post, method=method, auth=auth, silent=silent, _retried=True, _throttled=_throttled)
 			if not silent: log_utils.log_force('SCROB: request unauthorized url=%s' % url, level=log_utils.LOGWARNING)
 		elif status_code >= 500 and not silent:
 			log_utils.log('SCROB: temporary server problem: %s url=%s' % (status_code, url), level=log_utils.LOGINFO)
 		return response
 	except Exception as e:
-		if not silent: log_utils.log_force('SCROB: getScrob exception url=%s error=%s' % (url, e), level=log_utils.LOGWARNING)
+		if not silent: log_utils.log_force('SCROB: getScrob exception path=%s error=%s' % (urlsplit(url).path, type(e).__name__), level=log_utils.LOGWARNING)
 		return None
 
 
@@ -191,6 +195,7 @@ def _saveScrobTokens(data):
 		setSetting('scrob.tokenexpiry', str(int(time.time()) + int(data.get('expires_in', 86400))))
 		setSetting('scrob.isauthed', 'true')
 		control.homeWindow.setProperty('umbrella.updateSettings', 'true')
+		control.make_settings_dict() # the refresh token is single-use; the next refresh must not read the old one
 		return access_token
 	except:
 		control.homeWindow.setProperty('umbrella.updateSettings', 'true')
@@ -238,7 +243,7 @@ def _scrobLogin(silent=False):
 		try:
 			response = session.post(login_url, data=body, headers=req_headers, timeout=20)
 		except Exception as e:
-			if not silent: log_utils.log('SCROB: login request failed: %s' % str(e), level=log_utils.LOGWARNING)
+			if not silent: log_utils.log('SCROB: login request failed: %s' % type(e).__name__, level=log_utils.LOGWARNING)
 			return None
 		if response.status_code != 200:
 			if not silent: control.notification(title='Scrob', message='Scrob login failed - check username/password', icon=scrob_icon)
@@ -249,7 +254,7 @@ def _scrobLogin(silent=False):
 		except ValueError:
 			if not silent:
 				control.notification(title='Scrob', message='Scrob login got an unreadable response — unwatch/lists unavailable', icon=scrob_icon)
-			log_utils.log('SCROB: login HTTP 200 but response body was not valid JSON (url=%s) - is this instance reachable at the standard /api/proxy path?' % login_url, level=log_utils.LOGWARNING)
+			log_utils.log('SCROB: login HTTP 200 but response body was not valid JSON (url=%s) - is this instance reachable at the standard /api/proxy path?' % urlsplit(login_url).path, level=log_utils.LOGWARNING)
 			return None
 		if data.get('requires_2fa'):
 			if not silent:
@@ -303,8 +308,12 @@ def _pollScrobDeviceToken(device):
 	try:
 		while not dialog.iscanceled() and time.time() - start < expires_in:
 			body = urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:device_code', 'device_code': device['device_code']})
-			response = session.post(urljoin(scrobBaseUrl() + '/', 'auth/device/token'), data=body,
-				headers={'Content-Type': 'application/x-www-form-urlencoded'}, timeout=20)
+			try:
+				response = session.post(urljoin(scrobBaseUrl() + '/', 'auth/device/token'), data=body,
+					headers={'Content-Type': 'application/x-www-form-urlencoded'}, timeout=20)
+			except requests.exceptions.RequestException: # a network blip must not end the sign-in
+				control.sleep(interval * 1000)
+				continue
 			if response.status_code == 200: return response.json()
 			try: error = response.json().get('error', '')
 			except: error = ''
@@ -527,9 +536,9 @@ def _webhook_mark_all_episodes(tmdb, tvdb='', imdb='', season=None):
 		log_utils.error()
 		return False
 
-def markTVShowAsWatched(imdb, tvdb):
+def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 	try:
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 		if getScrobWriteCredentialsInfo():
 			response = getScrob('/history/show-all', post={'series_tmdb_id': int(tmdb), 'series_tvdb_id': int(tvdb) if tvdb else None}, method='POST', auth='jwt', silent=True)
@@ -581,7 +590,7 @@ def _sync_episodes_for_show_locally(imdb, tmdb, season=None):
 		season_caps = {}
 		for s_item in meta.get('seasons', []):
 			sn = s_item.get('season_number')
-			if sn is None or sn <= 0: continue
+			if sn is None or (sn <= 0 and season is None): continue # Specials only when asked for
 			ec = int(s_item.get('episode_count', 0))
 			if ended or not last_aired_sn or sn < last_aired_sn:
 				season_caps[sn] = ec
@@ -593,8 +602,7 @@ def _sync_episodes_for_show_locally(imdb, tmdb, season=None):
 			sn = int(sn)
 			cap = season_caps.get(sn, 0)
 			if cap <= 0: continue
-			for en in range(1, cap + 1):
-				scrobsync.upsert_watched_episode(show_imdb=imdb, show_tmdb=tmdb, show_tvdb='', season=sn, episode=en, last_watched_at=now)
+			scrobsync.bulk_upsert_watched_episodes([(imdb or '', tmdb, '', sn, en, now) for en in range(1, cap + 1)])
 	except: log_utils.error()
 
 
@@ -643,12 +651,12 @@ def markEpisodeAsNotWatched(imdb, tvdb, season, episode, tmdb=''):
 		log_utils.error()
 		return False
 
-def markTVShowAsNotWatched(imdb, tvdb):
+def markTVShowAsNotWatched(imdb, tvdb, tmdb=''):
 	try:
 		if not getScrobWriteCredentialsInfo():
 			log_utils.log('SCROB: unwatch requires a Scrob username/password (JWT) — API key alone cannot unwatch', level=log_utils.LOGWARNING)
 			return False
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 
 		response = getScrob('/history/show-all?series_tmdb_id=%s' % tmdb, method='DELETE', auth='jwt', silent=True)
@@ -691,10 +699,10 @@ def watch(content_type, name, imdb=None, tvdb=None, season=None, episode=None, r
 			return anthology_tracking.manager_write('scrob', tmdb, season, episode, False, refresh)
 	control.busy()
 	success = False
-	if content_type == 'movie': success = markMovieAsWatched(imdb)
-	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb)
-	elif content_type == 'season': success = markSeasonAsWatched(imdb, tvdb, season)
-	elif content_type == 'episode': success = markEpisodeAsWatched(imdb, tvdb, season, episode)
+	if content_type == 'movie': success = markMovieAsWatched(imdb, tmdb=tmdb)
+	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb, tmdb=tmdb)
+	elif content_type == 'season': success = markSeasonAsWatched(imdb, tvdb, season, tmdb=tmdb)
+	elif content_type == 'episode': success = markEpisodeAsWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
 	if refresh: control.refresh()
 	control.trigger_widget_refresh()
@@ -713,10 +721,10 @@ def unwatch(content_type, name, imdb=None, tvdb=None, season=None, episode=None,
 	has_write = getScrobWriteCredentialsInfo()
 	success = False
 	if has_write:
-		if content_type == 'movie': success = markMovieAsNotWatched(imdb)
-		elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb)
-		elif content_type == 'season': success = markSeasonAsNotWatched(imdb, tvdb, season)
-		elif content_type == 'episode': success = markEpisodeAsNotWatched(imdb, tvdb, season, episode)
+		if content_type == 'movie': success = markMovieAsNotWatched(imdb, tmdb=tmdb)
+		elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb, tmdb=tmdb)
+		elif content_type == 'season': success = markSeasonAsNotWatched(imdb, tvdb, season, tmdb=tmdb)
+		elif content_type == 'episode': success = markEpisodeAsNotWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
 	if refresh: control.refresh()
 	control.trigger_widget_refresh()
@@ -1114,7 +1122,7 @@ def _fetchShowProgress(tmdb):
 	# metadata — same shape as floppy.py's _fetchShowProgress fallback.
 	try:
 		include_specials = getSetting('tv.specials') == 'true'
-		episodes = scrobsync.get_watched_episodes()
+		episodes = scrobsync.get_watched_episodes(tmdb)
 		show_eps = [(s, e) for (si, st, sv, s, e) in (episodes or []) if st == tmdb]
 		from collections import defaultdict
 		by_season = defaultdict(list)
@@ -1241,7 +1249,20 @@ def get_continue_watching(strict=False):
 		log_utils.error()
 		return None if strict else []
 
-def get_resume_percent(tmdb, season=None, episode=None):
+_listing_lock = Lock()
+_listing_cache = (0, [])
+
+def _listing_continue_watching():
+	"""One request for a whole directory: each of its items asks for its own resume point."""
+	global _listing_cache
+	with _listing_lock:
+		if time.time() - _listing_cache[0] > 10:
+			items = get_continue_watching()
+			_listing_cache = (time.time(), items)
+		return _listing_cache[1]
+
+def get_resume_percent(tmdb, season=None, episode=None, cached=False):
+	# cached=True is for building listings; playback always asks the server.
 	# Local bookmarks (scrobsync.fetch_bookmarks) only cover the device that actually
 	# paused/stopped — a second device has no local record of that at all. Scrob is the
 	# one provider here with a genuine server-side continue-watching list (unlike e.g.
@@ -1252,7 +1273,7 @@ def get_resume_percent(tmdb, season=None, episode=None):
 	# against a real account.
 	try:
 		if not tmdb: return 0
-		for item in get_continue_watching():
+		for item in (_listing_continue_watching() if cached else get_continue_watching()):
 			media = item.get('media') or {}
 			if season is not None and episode is not None:
 				if media.get('type') != 'episode': continue
@@ -1467,11 +1488,11 @@ def get_lists_containing(tmdb, media_type):
 
 def manager(name, imdb=None, tvdb=None, tmdb=None, season=None, episode=None, refresh=True, watched=None, unfinished=False, tvshow=None):
 	try:
-		if season: season = int(season)
-		if episode: episode = int(episode)
-		if episode: content_type = 'episode'
-		elif season: content_type = 'season'
-		elif tvshow or (tvdb and tvdb != 'None'): content_type = 'tvshow'
+		season = int(season) if season not in (None, '', 'None') else None
+		episode = int(episode) if episode not in (None, '', 'None') else None
+		if episode is not None: content_type = 'episode'
+		elif season is not None: content_type = 'season' # season 0 (Specials) included
+		elif tvshow or tvdb not in (None, '', 'None', '0'): content_type = 'tvshow'
 		else: content_type = 'movie'
 		media_type = 'movie' if content_type == 'movie' else 'tv'
 		scrob_media_type = 'movie' if content_type == 'movie' else 'series'

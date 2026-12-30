@@ -64,7 +64,7 @@ def fetch_season(imdb=None, tmdb=None, tvdb=None, season=None):
 			dbcur.connection.commit()
 			return list
 		try:
-			match = dbcur.execute('''SELECT * FROM seasons WHERE (imdb=? OR tvdb=?) AND season=?''', (imdb, tvdb, season)).fetchall()
+			match = dbcur.execute('''SELECT NULL, imdb, tmdb, tvdb, poster, fanart, landscape, banner, clearart, clearlogo, season FROM seasons WHERE (imdb=? OR tvdb=?) AND season=?''', (imdb, tvdb, season)).fetchall()
 			list = [{'imdb': i[1], 'tmdb': i[2], 'tvdb': i[3], 'poster': i[4], 'fanart': i[5], 'landscape': i[6], 'banner': i[7], 'clearart': i[8], 'clearlogo': i[9], 'season': i[10]} for i in match]
 		except: pass
 	except:
@@ -406,7 +406,7 @@ def delete_artwork_one_item(**kwargs):
 				dbcur.connection.commit()
 			try:
 				imdb = kwargs.get('imdb','')
-				artworkType = kwargs.get('artwork_type')
+				artworkType = kwargs.get('artworkType', kwargs.get('artwork_type'))
 				dbcur.execute(f"UPDATE movies SET {artworkType} = NULL WHERE imdb = ?;", (imdb,))
 			except Exception as e:
 				log_utils.log("Exception: %s" % (str(e)), 1)  # Log the problematic item
@@ -428,7 +428,7 @@ def delete_artwork_one_item(**kwargs):
 				dbcur.connection.commit()
 			try:
 				imdb = kwargs.get('imdb','')
-				artworkType = kwargs.get('artwork_type')
+				artworkType = kwargs.get('artworkType', kwargs.get('artwork_type'))
 				dbcur.execute(f"UPDATE shows SET {artworkType} = NULL WHERE imdb = ?;", (imdb,))
 			except Exception as e:
 				log_utils.log("Exception: %s" % (str(e)), 1)  # Log the problematic item

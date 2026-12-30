@@ -14,20 +14,27 @@ from resources.lib.modules import punchplay
 tmdb_api_key = 'edde6b5e41246ab79a2697cd125e1781'
 omdb_api_key = 'd4daa2b'
 tvdb_api_key = '06cff30690f9b9622957044f2159ffae'
-traktIndicators = trakt.getTraktIndicatorsInfo()
-simklIndicators = simkl.getSimKLIndicatorsInfo()
-mdblistIndicators = mdblist.getMDBListIndicatorsInfo()
-customIndicators = customtrakt.getCustomIndicatorsInfo()
-floppyIndicators = floppy.getFloppyIndicatorsInfo()
-scrobIndicators = scrob.getScrobIndicatorsInfo()
-punchplayIndicators = punchplay.getPunchPlayIndicatorsInfo()
-traktCredentials = trakt.getTraktCredentialsInfo()
-simklCredentials = simkl.getSimKLCredentialsInfo()
-mdblistCredentials = mdblist.getMDBListCredentialsInfo()
-customCredentials = customtrakt.getCustomCredentialsInfo()
-floppyCredentials = floppy.getFloppyCredentialsInfo()
-scrobCredentials = scrob.getScrobCredentialsInfo()
-punchplayCredentials = punchplay.getPunchPlayCredentialsInfo()
+
+def refresh_service_flags():
+	# The interpreter is reused between calls, so these must be re-read: see router.router()
+	global traktIndicators, simklIndicators, mdblistIndicators, customIndicators, floppyIndicators, scrobIndicators, punchplayIndicators
+	global traktCredentials, simklCredentials, mdblistCredentials, customCredentials, floppyCredentials, scrobCredentials, punchplayCredentials
+	traktIndicators = trakt.getTraktIndicatorsInfo()
+	simklIndicators = simkl.getSimKLIndicatorsInfo()
+	mdblistIndicators = mdblist.getMDBListIndicatorsInfo()
+	customIndicators = customtrakt.getCustomIndicatorsInfo()
+	floppyIndicators = floppy.getFloppyIndicatorsInfo()
+	scrobIndicators = scrob.getScrobIndicatorsInfo()
+	punchplayIndicators = punchplay.getPunchPlayIndicatorsInfo()
+	traktCredentials = trakt.getTraktCredentialsInfo()
+	simklCredentials = simkl.getSimKLCredentialsInfo()
+	mdblistCredentials = mdblist.getMDBListCredentialsInfo()
+	customCredentials = customtrakt.getCustomCredentialsInfo()
+	floppyCredentials = floppy.getFloppyCredentialsInfo()
+	scrobCredentials = scrob.getScrobCredentialsInfo()
+	punchplayCredentials = punchplay.getPunchPlayCredentialsInfo()
+
+refresh_service_flags()
 #if not traktIndicators:
 #	try:
 #		if not condVisibility('System.HasAddon(script.module.metahandler)'): execute('InstallAddon(script.module.metahandler)', wait=True)

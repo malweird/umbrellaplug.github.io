@@ -70,7 +70,7 @@ class TextViewerXML(BaseDialog):
 			#ohh now we need a custom color, aren't we just special.
 			self.setProperty('umbrella.backgroundColor', self.customBackgroundColor) #setting custom color because screw your light or dark mode.
 			self.setProperty('umbrella.buttonnofocus', self.customBackgroundColor) #set button same as custom background color when not selected
-			if self.dark_text_background == 'dark':
+			if self.dark_text_background:
 				self.setProperty('umbrella.textColor', 'FFF5F5F5')
 				self.setProperty('umbrella.buttonTextColorNS', 'FFF5F5F5')
 				if not self.useCustomTitleColor:

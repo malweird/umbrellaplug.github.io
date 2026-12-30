@@ -22,7 +22,7 @@ if __name__ == '__main__':
 	tvshowtitle = params.get('tvshowtitle', '')
 	title = params.get('title','')
 	year = params.get('year', '')
-	sysname = item.getLabel()
+	sysname = quote_plus(item.getLabel())
 	if tvshowtitle:
 		systvshowtitle = quote_plus(tvshowtitle)
 	else:

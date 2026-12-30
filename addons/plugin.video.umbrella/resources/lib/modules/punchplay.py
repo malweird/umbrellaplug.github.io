@@ -124,7 +124,8 @@ def getPunchPlayWriteCredentialsInfo():
 
 
 def getPunchPlayIndicatorsInfo():
-    return getPunchPlayCredentialsInfo() and getSetting('indicators.alt') == '7'
+    # Cheap test first: this runs per list item, and the credentials check opens a database.
+    return getSetting('indicators.alt') == '7' and getPunchPlayCredentialsInfo()
 
 
 def _notify(message):
@@ -323,9 +324,14 @@ def punchplayAuth(fromSettings=0):
         while time.time() < expires and not dialog.iscanceled():
             if control.monitor.waitForAbort(interval):
                 return
-            response = _session.post(BASE_URL + '/auth/device/token',
-                                     json=dict(_credentials(), device_code=device['device_code'],
-                                               device_name='Umbrella Kodi'), timeout=20)
+            try:
+                response = _session.post(BASE_URL + '/auth/device/token',
+                                         json=dict(_credentials(), device_code=device['device_code'],
+                                                   device_name='Umbrella Kodi'), timeout=20)
+            except requests.RequestException: # a network blip must not end the sign-in
+                continue
+            if response.status_code >= 500:
+                continue
             if response.status_code == 200:
                 result = response.json()
                 break
@@ -866,8 +872,28 @@ def _resume_item(i):
                       'season_number': i.get('season'), 'episode_number': i.get('episode')}}
 
 
-def get_resume_item(tmdb, season=None, episode=None, include_all=False):
-    for item in get_continue_watching(include_all):
+_listing_lock = Lock()
+_listing_cache = (0, [])
+
+
+def _listing_continue_watching():
+    """One request for a whole directory: each of its items asks for its own resume point.
+    A failure is remembered too, so an unreachable server costs one timeout, not one per item."""
+    global _listing_cache
+    with _listing_lock:
+        if time.time() - _listing_cache[0] > 10:
+            try:
+                items = get_continue_watching()
+            except Exception:
+                log_utils.error()
+                items = []
+            _listing_cache = (time.time(), items)
+        return _listing_cache[1]
+
+
+def get_resume_item(tmdb, season=None, episode=None, include_all=False, cached=False):
+    """cached=True is for building listings; playback always asks the server."""
+    for item in (_listing_continue_watching() if cached else get_continue_watching(include_all)):
         media = item['media']
         if season is not None and episode is not None:
             if media['type'] == 'episode' and str(media['show_tmdb_id']) == str(tmdb) and media['season_number'] == int(season) and media['episode_number'] == int(episode):
@@ -1519,7 +1545,7 @@ def getShowProgress(tmdb):
 def _fetchShowProgress(tmdb):
 	try:
 		include_specials = getSetting('tv.specials') == 'true'
-		episodes = punchplaysync.get_watched_episodes()
+		episodes = punchplaysync.get_watched_episodes(tmdb)
 		show_eps = [(s, e) for (si, st, sv, s, e) in (episodes or []) if st == tmdb]
 		from collections import defaultdict
 		by_season = defaultdict(list)

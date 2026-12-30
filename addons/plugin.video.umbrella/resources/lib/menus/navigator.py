@@ -92,7 +92,7 @@ class Navigator:
 			if item['item_id'] == 'searchCombined' and not label:
 				label = 'Search Movies & TV Shows...'
 			icon_file = item['icon'] if self.iconLogos else item['poster']
-			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] else item['action']
+			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] and item['is_action'] else item['action']
 			self.addDirectoryItem(label, action, icon_file, icon_file,
 				isFolder=bool(item['is_folder']), isAction=bool(item['is_action']),
 				multi_context=[('Edit Main Menu', 'mainMenuEditor&menu_name=root')])
@@ -161,7 +161,7 @@ class Navigator:
 				if custom_name != 'Custom':
 					label = label.replace('Custom', custom_name)
 			icon_file = item['icon'] if self.iconLogos else item['poster']
-			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] else item['action']
+			action = '%s&folderName=%s' % (item['action'], quote_plus(label)) if item['is_folder'] and item['is_action'] else item['action']
 			contexts = [(editor_label, '%s&menu_name=%s' % (editor_action, menu_name))]
 			if menu_name in ('mymovies_punchplay', 'mytvshows_punchplay') and getSetting('library.service.update') == 'true':
 				category = item['action'].split('category=')[-1]
@@ -892,7 +892,7 @@ class Navigator:
 		if self.offcloudCredentials:   self.addDirectoryItem(40540, 'oc_ServiceNavigator&folderName=%s' % quote_plus(getLS(40540)), 'offcloud.png', 'offcloud.png')
 		if self.premiumizeCredentials: self.addDirectoryItem(40057, 'pm_ServiceNavigator&folderName=%s' % quote_plus(getLS(40057)), 'premiumize.png', 'premiumize.png')
 		if self.realdebridCredentials: self.addDirectoryItem(40058, 'rd_ServiceNavigator&folderName=%s' % quote_plus(getLS(40058)), 'realdebrid.png', 'realdebrid.png')
-		if self.torboxCredentials:     self.addDirectoryItem(40529, 'tb_ServiceNavigator&folderName=%s' % quote_plus(getLS(35539)), 'torbox.png', 'torbox.png')
+		if self.torboxCredentials:     self.addDirectoryItem(40529, 'tb_ServiceNavigator&folderName=%s' % quote_plus(getLS(40529)), 'torbox.png', 'torbox.png')
 		self.endDirectory()
 
 	def alldebrid_service(self, folderName=''):

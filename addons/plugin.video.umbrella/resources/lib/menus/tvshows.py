@@ -163,7 +163,7 @@ class TVshows:
 		useorigincountries = getSetting('useOriginCountries') == 'true'
 		link_addon = ''
 		if useLanguage: link_addon = '&with_original_language=%s' % self.lang
-		if useorigincountries: link_addon + '&with_origin_country=%s' % (getSetting('originCountry', 'US'))
+		if useorigincountries: link_addon += '&with_origin_country=%s' % (getSetting('originCountry', 'US'))
 		self.tmdb_genre_link = tmdb_base+'/3/discover/tv?api_key=%s&with_genres=%s&include_null_first_air_dates=false&sort_by=%s&page=1' % ('%s', '%s', self.tmdb_DiscoverSort()) + link_addon
 		self.anime_link = tmdb_base+'/3/discover/tv?api_key=%s&with_genres=16&with_original_language=ja&include_null_first_air_dates=false&sort_by=%s&page=1' % ('%s', self.tmdb_DiscoverSort())
 		self.tmdb_year_link = tmdb_base+'/3/discover/tv?api_key=%s&language=en-US&include_null_first_air_dates=false&first_air_date_year=%s&sort_by=popularity.desc&vote_count.gte=20&page=1' % ('%s', '%s') + link_addon
@@ -479,7 +479,7 @@ class TVshows:
 		try:
 			url = self.tmdb_recentday
 			#self.list = tmdb_indexer().tmdb_list(url)
-			self.list = cache.get(tmdb_indexer().tmdb_list,self.tmdbrecentday_hours, url)
+			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentday_hours, url, 0)
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			self.worker()
@@ -496,7 +496,7 @@ class TVshows:
 		try:
 			url = self.tmdb_recentweek
 			#self.list = tmdb_indexer().tmdb_list(url)
-			self.list = cache.get(tmdb_indexer().tmdb_list,self.tmdbrecentweek_hours, url)
+			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentweek_hours, url, 0)
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			self.worker()
@@ -512,7 +512,7 @@ class TVshows:
 		self.list = []
 		try:
 			url = self.tmdb_newshows
-			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentday_hours, url)
+			self.list = cache.get(tmdb_indexer().tmdb_list, self.tmdbrecentday_hours, url, 0)
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			self.worker()
@@ -527,9 +527,9 @@ class TVshows:
 		control.busy()
 		folderName = ''
 		try:
-			if trakt.getProgressActivity() > cache.timeout(self.trakt_list, self.progress_link, self.trakt_user, folderName): raise Exception()
-			self.list = cache.get(self.trakt_list, 24, self.progress_link, self.trakt_user, folderName)
-		except: self.list = cache.get(self.trakt_list, 0, self.progress_link, self.trakt_user, folderName)
+			if trakt.getProgressActivity() > cache.timeout(self.trakt_list, self.progress_link, self.trakt_user, folderName, True): raise Exception()
+			self.list = cache.get(self.trakt_list, 24, self.progress_link, self.trakt_user, folderName, True)
+		except: self.list = cache.get(self.trakt_list, 0, self.progress_link, self.trakt_user, folderName, True)
 
 		if self.list is None: self.list = []
 		for i in self.list:
@@ -726,16 +726,16 @@ class TVshows:
 				if attribute == 1:
 					try: self.list = sorted(self.list, key=lambda k: re.sub(r'(^the |^a |^an )', '', k['tvshowtitle'].lower()), reverse=reverse)
 					except: self.list = sorted(self.list, key=lambda k: re.sub(r'(^the |^a |^an )', '', k['title'].lower()), reverse=reverse)
-				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k['rating']), reverse=reverse)
-				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(str(k['votes']).replace(',', '')), reverse=reverse)
+				elif attribute == 2: self.list = sorted(self.list, key=lambda k: float(k.get('rating') or 0), reverse=reverse)
+				elif attribute == 3: self.list = sorted(self.list, key=lambda k: int(str(k.get('votes') or 0).replace(',', '')), reverse=reverse)
 				elif attribute == 4:
 					for i in range(len(self.list)):
 						if 'premiered' not in self.list[i]: self.list[i]['premiered'] = ''
-					self.list = sorted(self.list, key=lambda k: k['premiered'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: str(k.get('premiered') or ''), reverse=reverse)
 				elif attribute == 5:
 					for i in range(len(self.list)):
 						if 'added' not in self.list[i]: self.list[i]['added'] = ''
-					self.list = sorted(self.list, key=lambda k: k['added'], reverse=reverse)
+					self.list = sorted(self.list, key=lambda k: k.get('added') or '', reverse=reverse)
 				elif attribute == 6:
 					nolastPlayed = []
 					for i in range(len(self.list)):
@@ -814,9 +814,9 @@ class TVshows:
 			lst = []
 			delete_option = False
 			for (id, term) in sorted(dbcur.fetchall(), key=lambda k: re.sub(r'(^the |^a |^an )', '', k[1].lower()), reverse=False):
-				if term not in str(lst):
+				if term not in lst:
 					delete_option = True
-					navigator.Navigator().addDirectoryItem(term, 'tvSearchterm&name=%s' % term, 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='tvshow')
+					navigator.Navigator().addDirectoryItem(term, 'tvSearchterm&name=%s' % quote_plus(term), 'search.png', 'DefaultAddonsSearch.png', isSearch=True, table='tvshow')
 					lst += [(term)]
 		except:
 			
@@ -973,7 +973,7 @@ class TVshows:
 		elif decade == '2010-2019':
 			decades = '2010-2019'
 		elif decade == '2020-2029':
-			decades = '2020-2026'
+			decades = '2020-2029'
 		if listType == 'trending':
 			url = self.trakttrending_link +'&genres=%s&years=%s&languages=%s'% (genreslug, decades, filterLang)
 			self.list = cache.get(self.trakt_list,self.trakt_hours, url, self.trakt_user, folderName) #trakt trending with genre
@@ -1171,7 +1171,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1207,7 +1209,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1243,7 +1247,9 @@ class TVshows:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1282,7 +1288,9 @@ class TVshows:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1318,7 +1326,9 @@ class TVshows:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -1569,7 +1579,8 @@ class TVshows:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 				else:
 					useNext = False
 			try:
@@ -1606,7 +1617,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1642,7 +1655,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1678,7 +1693,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1714,7 +1731,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1750,7 +1769,9 @@ class TVshows:
 					if len(self.list) == int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+				else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if int(q['limit']) != len(self.list): raise Exception()
@@ -1766,42 +1787,6 @@ class TVshows:
 			return self.list
 		except:
 			
-			log_utils.error()
-
-	def simklDropped(self, url, create_directory=True, folderName=''):
-		self.list = []
-		try:
-			try:
-				q = dict(parse_qsl(urlsplit(url).query))
-				index = int(q['page']) - 1
-			except:
-				q = dict(parse_qsl(urlsplit(url).query))
-			self.list = simklsync.fetch_hold('shows_dropped')
-			from resources.lib.modules.episode_mapping import display_shows
-			self.list = display_shows(self.list)
-			useNext = True
-			if create_directory:
-				self.sort() # sort before local pagination
-				if getSetting('services.paginate.lists') == 'true' and self.list:
-					if len(self.list) == int(self.page_limit):
-						useNext = False
-					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
-			try:
-				if useNext == False: raise Exception()
-				if int(q['limit']) != len(self.list): raise Exception()
-				q.update({'page': str(int(q['page']) + 1)})
-				q = (urlencode(q)).replace('%2C', ',')
-				next = url.replace('?' + urlparse(url).query, '') + '?' + q
-				next = next + '&folderName=%s' % quote_plus(folderName)
-			except: next = ''
-			for i in range(len(self.list)): self.list[i]['next'] = next
-			self.worker()
-			if self.list is None: self.list = []
-			if create_directory: self.tvshowDirectory(self.list, folderName=folderName)
-			return self.list
-		except:
-
 			log_utils.error()
 
 	def simklPlantowatchManager(self):
@@ -1904,10 +1889,10 @@ class TVshows:
 		if create_directory: self.addDirectory(self.list, queue=True, folderName=folderName)
 		return self.list
 
-	def trakt_list(self, url, user, folderName):
+	def trakt_list(self, url, user, folderName, all_pages=False):
 		self.list = []
 		if ',return' in url: url = url.split(',return')[0]
-		if getSetting('services.paginate.lists') != 'true':
+		if all_pages or getSetting('services.paginate.lists') != 'true':
 			if '/trending' in url or '/popular' in url:
 				items = trakt.getTraktAsJson(url)
 			else:
@@ -1995,11 +1980,6 @@ class TVshows:
 		def userList_totalItems(url):
 			items = trakt.get_all_pages(url)
 			if not items: return
-			_cached = traktsync.cache_existing(trakt.syncTVShows)
-			if _cached:
-				watchedItems = [{'show': {'ids': e[0]}, 'seasons': []} for e in _cached]
-			else:
-				watchedItems = trakt.watchedShows()
 			for item in items:
 				try:
 					values = {}
@@ -2025,13 +2005,6 @@ class TVshows:
 					values['airtime'] = airs['time']
 					values['airzone'] = airs['timezone']
 					values['mediatype'] = 'tvshows'
-					try:
-						item_list = [item for item in watchedItems if item.get('show').get('title') == show.get('title')]
-					except:
-						item_list = None
-					if item_list:
-						try: values['lastplayed'] = item_list[0].get('last_watched_at') # for by date sorting
-						except: values['lastplayed'] = ''
 					self.list.append(values)
 				except:
 					
@@ -2042,6 +2015,9 @@ class TVshows:
 			control.homeWindow.clearProperty('umbrella.trakt.userlist.modified')
 		self.list = cache.get(userList_totalItems, 0 if _force_fresh else self.traktuserlist_hours, url.split('?')[0] + '?extended=full')
 		if not self.list: return
+		if int(getSetting('sort.shows.type') or '0') == 6:
+			watched_dates = trakt.getWatchedShowsLastWatchedDates() or {}
+			for item in self.list: item['lastplayed'] = watched_dates.get(item.get('tvdb', ''), '')
 		self.sort() # sort before local pagination
 		total_pages = 1
 		useNext = True
@@ -2050,7 +2026,8 @@ class TVshows:
 				useNext = False
 			paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
 			total_pages = len(paginated_ids)
-			self.list = paginated_ids[index]
+			if index >= len(paginated_ids) - 1: useNext = False
+			self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 		try:
 			if useNext == False: raise Exception()
 			if int(q['limit']) != len(self.list): raise Exception()
@@ -2169,8 +2146,7 @@ class TVshows:
 					values['title'] = item.get('title', '')
 					values['originaltitle'] = item.get('title', '')
 					values['tvshowtitle'] = item.get('title', '')
-					try: values['premiered'] = item['release_year']
-					except: values['premiered'] = ''
+					values['premiered'] = str(item.get('release_year') or '')
 					values['year'] = str(item.get('release_year', '')) if item.get('release_year') else ''
 					values['imdb'] = str(item.get('imdb', '')) if item.get('imdb') else ''
 					values['rank'] = item.get('rank')
@@ -2191,7 +2167,8 @@ class TVshows:
 				useNext = True
 			paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
 			total_pages = len(paginated_ids)
-			self.list = paginated_ids[index]
+			if index >= len(paginated_ids) - 1: useNext = False
+			self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 			try:
 				if useNext == False: raise Exception()
 				if int(self.page_limit) != len(self.list): raise Exception()
@@ -2619,10 +2596,9 @@ class TVshows:
 	def trakt_tvshow_progress(self, create_directory=True, folderName=''):
 		self.list = []
 		try:
-			# limit=100 matches Trakt's page cap for extended=progress, so trakt_list() can
-			# tell a full page from the last one and offer the next page.
+			# limit=100 is Trakt's page cap for extended=progress.
 			historyurl = 'https://api.trakt.tv/users/me/watched/shows?extended=progress&limit=100&page=1'
-			self.list = self.trakt_list(historyurl, self.trakt_user, folderName)
+			self.list = self.trakt_list(historyurl, self.trakt_user, folderName, True) # the callers paginate locally
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			if not self.watched_progress:
@@ -3366,7 +3342,8 @@ class TVshows:
 					if len(self.list) <= int(self.page_limit):
 						useNext = False
 					paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-					self.list = paginated_ids[index]
+					if index >= len(paginated_ids) - 1: useNext = False
+					self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
 				else:
 					useNext = False
 			try:
@@ -3540,7 +3517,7 @@ class TVshows:
 		self.list = []
 		try:
 			historyurl = 'https://api.trakt.tv/users/me/watched/shows?extended=progress&limit=100&page=1'
-			self.list = self.trakt_list(historyurl, self.trakt_user, folderName)
+			self.list = self.trakt_list(historyurl, self.trakt_user, folderName, True) # the callers paginate locally
 			next = ''
 			for i in range(len(self.list)): self.list[i]['next'] = next
 			self.worker()
@@ -3583,7 +3560,9 @@ class TVshows:
 				if len(self.list) <= int(self.page_limit):
 					useNext = False
 				paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-				self.list = paginated_ids[index]
+				if index >= len(paginated_ids) - 1: useNext = False
+				self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+			else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -3637,7 +3616,9 @@ class TVshows:
 				if len(self.list) <= int(self.page_limit):
 					useNext = False
 				paginated_ids = [self.list[x:x + int(self.page_limit)] for x in range(0, len(self.list), int(self.page_limit))]
-				self.list = paginated_ids[index]
+				if index >= len(paginated_ids) - 1: useNext = False
+				self.list = paginated_ids[index] if 0 <= index < len(paginated_ids) else []
+			else: useNext = False
 			try:
 				if useNext == False: raise Exception()
 				if len(self.list) < int(self.page_limit): raise Exception()
@@ -3696,7 +3677,7 @@ class TVshows:
 					result = cache.get(tmdb_indexer().IdLookup, 96, imdb, tvdb)
 					tmdb = str(result.get('id', '')) if result.get('id') else ''
 				except: tmdb = ''
-			if not imdb or not tmdb or not tvdb:
+			if not tmdb: # the other ids come with the TMDb meta below
 				try:
 					results = trakt.SearchTVShow(quote_plus(self.list[i]['title']), self.list[i]['year'], full=False)
 					if results[0]['show']['title'].lower() != self.list[i]['title'].lower() or int(results[0]['show']['year']) != int(self.list[i]['year']): return # Trakt has "THEM" and "Them" twice for same show, use .lower()
@@ -3722,6 +3703,7 @@ class TVshows:
 			# fix in movies.py: super_info() for the full explanation.
 			if self.list[i].get('year') and self.list[i]['year'] != values.get('year'): values['year'] = self.list[i]['year']
 			if not tvdb: tvdb = values.get('tvdb', '')
+			if not imdb: imdb = values.get('imdb', '')
 			if not values.get('imdb'): values['imdb'] = imdb
 			if not values.get('tmdb'): values['tmdb'] = tmdb
 			if not values.get('tvdb'): values['tvdb'] = tvdb
@@ -3916,9 +3898,9 @@ class TVshows:
 					if self.mdblist_authed:
 						cm.append((mdblistManagerMenu, 'RunPlugin(%s?action=tools_mdbWatchlist&name=%s&imdb=%s&tvdb=%s&tmdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, tmdb, watched)))
 					if self.customCredentials:
-						cm.append((customManagerMenu, 'RunPlugin(%s?action=tools_customManager&name=%s&imdb=%s&tvdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, watched)))
+						cm.append((customManagerMenu, 'RunPlugin(%s?action=tools_customManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, tmdb, watched)))
 					if self.floppyCredentials:
-						cm.append((floppyManagerMenu, 'RunPlugin(%s?action=tools_floppyManager&name=%s&imdb=%s&tvdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, watched)))
+						cm.append((floppyManagerMenu, 'RunPlugin(%s?action=tools_floppyManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, tmdb, watched)))
 					if self.scrobCredentials:
 						cm.append((scrobManagerMenu, 'RunPlugin(%s?action=tools_scrobManager&name=%s&imdb=%s&tvdb=%s&tmdb=%s&watched=%s&tvshow=tvshow)' % (sysaddon, systitle, imdb, tvdb, tmdb, watched)))
 					if self.punchplayCredentials:
