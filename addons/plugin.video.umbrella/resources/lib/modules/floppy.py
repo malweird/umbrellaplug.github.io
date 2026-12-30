@@ -345,9 +345,9 @@ def markMovieAsNotWatched(imdb, tmdb=''):
 		log_utils.error()
 		return False
 
-def markTVShowAsWatched(imdb, tvdb):
+def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 	try:
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 		success = _patch_or_create(_tv_url(tmdb), 'tv', tmdb, {'status': STATUS_COMPLETED})
 		if success:
@@ -372,9 +372,9 @@ def markTVShowAsWatched(imdb, tvdb):
 		log_utils.error()
 		return False
 
-def markTVShowAsNotWatched(imdb, tvdb):
+def markTVShowAsNotWatched(imdb, tvdb, tmdb=''):
 	try:
-		tmdb = _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
+		tmdb = str(tmdb) if tmdb else _resolve_tmdb('tv', imdb=imdb, tvdb=tvdb)
 		if not tmdb: return False
 		response = getFloppy(_tv_url(tmdb), post={'status': STATUS_PLANNING}, method='PATCH', silent=True)
 		success = bool(response is not None and response.status_code in (200, 404))
@@ -492,7 +492,7 @@ def watch(content_type, name, imdb=None, tvdb=None, season=None, episode=None, r
 	control.busy()
 	success = False
 	if content_type == 'movie': success = markMovieAsWatched(imdb, tmdb=tmdb)
-	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb)
+	elif content_type == 'tvshow': success = markTVShowAsWatched(imdb, tvdb, tmdb=tmdb)
 	elif content_type == 'season': success = markSeasonAsWatched(imdb, tvdb, season, tmdb=tmdb)
 	elif content_type == 'episode': success = markEpisodeAsWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
@@ -512,7 +512,7 @@ def unwatch(content_type, name, imdb=None, tvdb=None, season=None, episode=None,
 	control.busy()
 	success = False
 	if content_type == 'movie': success = markMovieAsNotWatched(imdb, tmdb=tmdb)
-	elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb)
+	elif content_type == 'tvshow': success = markTVShowAsNotWatched(imdb, tvdb, tmdb=tmdb)
 	elif content_type == 'season': success = markSeasonAsNotWatched(imdb, tvdb, season, tmdb=tmdb)
 	elif content_type == 'episode': success = markEpisodeAsNotWatched(imdb, tvdb, season, episode, tmdb=tmdb)
 	control.hide()
@@ -1204,7 +1204,7 @@ def getShowProgress(tmdb):
 def _fetchShowProgress(tmdb):
 	try:
 		include_specials = getSetting('tv.specials') == 'true'
-		episodes = floppysync.get_watched_episodes()
+		episodes = floppysync.get_watched_episodes(tmdb)
 		show_eps = [(s, e) for (si, st, sv, s, e) in (episodes or []) if st == tmdb]
 		from collections import defaultdict
 		by_season = defaultdict(list)

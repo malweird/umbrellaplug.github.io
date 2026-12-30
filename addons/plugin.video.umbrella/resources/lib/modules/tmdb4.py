@@ -40,7 +40,7 @@ def _get_headers(use_user_token=True):
 	}
 
 
-def getTMDbV4(url, post=None, delete=False):
+def getTMDbV4(url, post=None, delete=False, _throttled=0):
 	try:
 		if not url.startswith('http'):
 			url = TMDB_V4_BASE + url
@@ -57,10 +57,12 @@ def getTMDbV4(url, post=None, delete=False):
 			log_utils.log('TMDB v4: 401 Unauthorized - check access token', level=log_utils.LOGWARNING)
 			control.notification(title='TMDB v4', message='Unauthorized. Please re-authenticate in Settings.', icon='ERROR')
 		elif response.status_code == 429:
-			if 'Retry-After' in response.headers:
-				throttle = int(response.headers['Retry-After'])
+			try: throttle = int(float(response.headers.get('Retry-After', '')))
+			except ValueError: throttle = None
+			if throttle is not None and throttle <= 60 and _throttled < 2:
 				control.sleep((throttle + 1) * 1000)
-				return getTMDbV4(url, post=post, delete=delete)
+				if control.monitor.abortRequested(): return None
+				return getTMDbV4(url, post=post, delete=delete, _throttled=_throttled + 1)
 		else:
 			log_utils.log('TMDB v4 error: %s - %s' % (response.status_code, url), level=log_utils.LOGWARNING)
 		return None

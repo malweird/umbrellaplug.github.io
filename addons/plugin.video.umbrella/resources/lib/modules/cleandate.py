@@ -11,6 +11,7 @@ import _strptime # import _strptime to workaround python 2 bug with threads
 def iso_2_utc(iso_ts):
 	if not iso_ts: return 0
 	try:
+		if iso_ts.endswith('Z'): iso_ts = iso_ts[:-1] + '+00:00' # with or without fractional seconds
 		delim = -1
 		if not iso_ts.endswith('Z'):
 			delim = iso_ts.rfind('+')
@@ -27,6 +28,7 @@ def iso_2_utc(iso_ts):
 		except: d = datetime(*(time.strptime(ts, '%Y-%m-%dT%H:%M:%S')[0:6]))
 		dif = timedelta()
 		if tz:
+			if ':' not in tz: tz = '%s:%s' % (tz[:2], tz[2:] or '00') # +0000
 			hours, minutes = tz.split(':')
 			hours = int(hours)
 			minutes = int(minutes)

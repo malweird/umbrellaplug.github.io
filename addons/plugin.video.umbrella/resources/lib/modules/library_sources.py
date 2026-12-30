@@ -128,9 +128,11 @@ def _db_execute(db_name, command):
 
 def _get_database(db_name):
 	from glob import glob
+	import re
 	path_db = 'special://profile/Database/%s' % db_name
 	filelist = glob(transPath(path_db))
-	if filelist: return filelist[-1]
+	# glob order is arbitrary, and old versions stay on disk after a Kodi upgrade
+	if filelist: return max(filelist, key=lambda p: int((re.findall(r'(\d+)\.db$', p) or [0])[0]))
 	return None
 
 def _remove_source_content(path):

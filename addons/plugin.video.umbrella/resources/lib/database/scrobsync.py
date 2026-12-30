@@ -337,13 +337,14 @@ def get_watched_movies_full():
 		except: pass
 	return result
 
-def get_watched_episodes():
+def get_watched_episodes(show_tmdb=None):
 	result = []
 	try:
 		dbcon = get_connection()
 		dbcur = get_connection_cursor(dbcon)
 		_ensure_watched_tables(dbcur)
-		rows = dbcur.execute('''SELECT show_imdb, show_tmdb, show_tvdb, season, episode FROM scrob_watched_episodes''').fetchall()
+		if show_tmdb is None: rows = dbcur.execute('''SELECT show_imdb, show_tmdb, show_tvdb, season, episode FROM scrob_watched_episodes''').fetchall()
+		else: rows = dbcur.execute('''SELECT show_imdb, show_tmdb, show_tvdb, season, episode FROM scrob_watched_episodes WHERE show_tmdb=?''', (str(show_tmdb),)).fetchall()
 		result = [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 	except:
 		from resources.lib.modules import log_utils
@@ -583,6 +584,8 @@ def store_watched_history(movies, episodes, replace=False):
 		if replace:
 			cursor.execute('DELETE FROM scrob_watched_movies')
 			cursor.execute('DELETE FROM scrob_watched_episodes')
+		# The last row for a title wins, so store them oldest first to keep the latest watch date.
+		movies, episodes = [sorted(rows, key=lambda row: str(row[-1] or '')) for rows in (movies, episodes)]
 		cursor.executemany('INSERT OR REPLACE INTO scrob_watched_movies VALUES (?, ?, ?, ?, ?)', movies)
 		cursor.executemany('INSERT OR REPLACE INTO scrob_watched_episodes VALUES (?, ?, ?, ?, ?, ?)', episodes)
 		cursor.execute('CREATE TABLE IF NOT EXISTS service (setting TEXT, value TEXT, UNIQUE(setting))')

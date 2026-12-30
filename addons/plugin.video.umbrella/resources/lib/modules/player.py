@@ -2134,7 +2134,7 @@ class Bookmarks:
 				from resources.lib.database import scrobsync
 				progress = float(scrobsync.fetch_bookmarks(imdb, tmdb, tvdb, season, episode))
 				if progress <= 0:
-					progress = float(scrob.get_resume_percent(tmdb, season=season, episode=episode) or 0)
+					progress = float(scrob.get_resume_percent(tmdb, season=season, episode=episode, cached=ck) or 0)
 				seekable = (2 <= progress <= int(markwatched_percentage))
 				if not seekable: return '0'
 				offset, display_offset = self._percent_offset(progress, runtime_s, ck, name)
@@ -2145,7 +2145,7 @@ class Bookmarks:
 		elif self.punchplayCredentials and resume_source == '7':
 			scrobbble = 'PunchPlay Resume Point'
 			try:
-				item = punchplay.get_resume_item(tmdb, season, episode)
+				item = punchplay.get_resume_item(tmdb, season, episode, cached=ck)
 				if not item: return '0'
 				progress = item['progress_percent'] * 100
 				punchplay_paused_at = item.get('watched_at')
