@@ -1057,32 +1057,24 @@ def sync_watchedProgress(activities=None, forced=False):
 			# pass must retry the same activity window.
 			if data is None: return
 			if not data: break
+			movie_rows, episode_rows = [], []
 			for item in data.get('movies', []):
 				ids = item.get('movie', {}).get('ids', {})
 				imdb = str(ids.get('imdb', ''))
 				if not imdb: continue
-				mdbsync.upsert_watched_movie(
-					imdb=imdb,
-					tmdb=str(ids.get('tmdb', '')),
-					title=item.get('movie', {}).get('title', ''),
-					year=str(item.get('movie', {}).get('year', '')),
-					last_watched_at=item.get('last_watched_at', '')
-				)
+				movie_rows.append((imdb, str(ids.get('tmdb', '')), item.get('movie', {}).get('title', ''),
+					str(item.get('movie', {}).get('year', '')), item.get('last_watched_at', '')))
 				movie_count += 1
 			for item in data.get('episodes', []):
 				ep = item.get('episode', {})
 				show_ids = ep.get('show', {}).get('ids', {})
 				show_imdb = str(show_ids.get('imdb') or '')
 				if not show_imdb and not show_ids.get('tmdb'): continue
-				mdbsync.upsert_watched_episode(
-					show_imdb=show_imdb,
-					show_tmdb=str(show_ids.get('tmdb', '')),
-					show_tvdb=str(show_ids.get('tvdb', '')),
-					season=ep.get('season', 0),
-					episode=ep.get('number', 0),
-					last_watched_at=item.get('last_watched_at', '')
-				)
+				if ep.get('season') is None or ep.get('number') is None: continue
+				episode_rows.append((show_imdb, str(show_ids.get('tmdb', '')), str(show_ids.get('tvdb', '')),
+					int(ep['season']), int(ep['number']), item.get('last_watched_at', '')))
 				episode_count += 1
+			mdbsync.upsert_watched_many(movie_rows, episode_rows)
 			pagination = data.get('pagination', {})
 			if not pagination.get('has_more', False): break
 			offset += limit
@@ -1700,9 +1692,7 @@ def markTVShowAsWatched(imdb, tvdb, tmdb=''):
 					sn = int(s_item.get('season_number', 0))
 					ec = int(s_item.get('episode_count', 0))
 					if sn > 0 and ec > 0:
-						for en in range(1, ec + 1):
-							mdbsync.upsert_watched_episode(show_imdb=imdb, show_tvdb=str(tvdb),
-								show_tmdb=str(tmdb), season=sn, episode=en, last_watched_at=now)
+						mdbsync.upsert_watched_many(episodes=[(imdb, str(tmdb), str(tvdb), sn, en, now) for en in range(1, ec + 1)])
 			except: pass
 		mdbsync.cache_delete(mdbsync._hash_function(syncTVShows, ()))
 		return True
@@ -1740,11 +1730,8 @@ def markSeasonAsWatched(imdb, tvdb, season, tmdb=''):
 		if tmdb_id:
 			try:
 				raw = _cache.get(_tmdb.TVshows().get_season_request, 96, tmdb_id, season)
-				for ep in (raw or {}).get('episodes', []):
-					en = int(ep.get('episode_number', 0))
-					if en > 0:
-						mdbsync.upsert_watched_episode(show_imdb=imdb, show_tvdb=str(tvdb),
-							show_tmdb=str(tmdb), season=season, episode=en, last_watched_at=now)
+				numbers = [int(ep.get('episode_number', 0)) for ep in (raw or {}).get('episodes', [])]
+				mdbsync.upsert_watched_many(episodes=[(imdb, str(tmdb), str(tvdb), season, en, now) for en in numbers if en > 0])
 			except: pass
 		mdbsync.cache_delete(mdbsync._hash_function(syncTVShows, ()))
 		return True

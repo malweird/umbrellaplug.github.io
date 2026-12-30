@@ -61,8 +61,10 @@ def sub_insert(originalTitle, subTitle):
 		dbcur = get_connection_cursor(dbcon)
 		dbcur.execute('''CREATE TABLE IF NOT EXISTS substitle (ID Integer PRIMARY KEY AUTOINCREMENT, originalTitle TEXT, subTitle TEXT);''')
 		key = str(originalTitle).lower()
-		dbcur.execute('''INSERT OR REPLACE INTO substitle Values (?, ?, ?)''', (None, key, subTitle))
+		dbcur.execute('''DELETE FROM substitle WHERE originalTitle=?''', (key,))
+		dbcur.execute('''INSERT INTO substitle Values (?, ?, ?)''', (None, key, subTitle))
 		dbcur.connection.commit()
+		return True
 	except:
 		from resources.lib.modules import log_utils
 		log_utils.error()

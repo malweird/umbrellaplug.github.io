@@ -102,6 +102,7 @@ def update_local(provider, api, tmdb, episode, remove, season=1):
         from resources.lib.database import cache
         from resources.lib.menus.episodes import Episodes
         ep = Episodes()
+        db.bump_history_revision() # the progress views validate their snapshots against this
         cache.remove(ep.custom_progress_list, 'customepisodesprogress', ep.custom_directProgressScrape)
 
 

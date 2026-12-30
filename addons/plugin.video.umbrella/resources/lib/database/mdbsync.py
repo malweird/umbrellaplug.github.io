@@ -416,6 +416,19 @@ def upsert_watched_episode(show_imdb, show_tmdb='', show_tvdb='', season=0, epis
 		try: dbcon.close()
 		except: pass
 
+def upsert_watched_many(movies=(), episodes=()):
+	"""One transaction for a whole page. Rows are (imdb, tmdb, title, year, last_watched_at) and
+	(show_imdb, show_tmdb, show_tvdb, season, episode, last_watched_at)."""
+	dbcon = get_connection()
+	try:
+		dbcur = get_connection_cursor(dbcon)
+		_ensure_watched_tables(dbcur)
+		dbcur.executemany('''INSERT OR REPLACE INTO mdb_watched_movies Values (?, ?, ?, ?, ?)''', movies)
+		dbcur.executemany('''INSERT OR REPLACE INTO mdb_watched_episodes Values (?, ?, ?, ?, ?, ?)''', episodes)
+		dbcon.commit()
+	finally:
+		dbcon.close()
+
 def delete_watched_movie(imdb):
 	try:
 		dbcon = get_connection()
@@ -749,12 +762,13 @@ def delete_synced_bookmarks_not_in(server_ids):
 		dbcon = get_connection()
 		dbcur = get_connection_cursor(dbcon)
 		_ensure_bookmarks_table(dbcur)
+		# Server ids are all digits. Local ids are md5 hex, which can also start with a digit.
 		if not server_ids:
-			dbcur.execute('''DELETE FROM bookmarks WHERE resume_id GLOB '[0-9]*' ''')
+			dbcur.execute('''DELETE FROM bookmarks WHERE resume_id!='' AND resume_id NOT GLOB '*[^0-9]*' ''')
 		else:
 			placeholders = ','.join('?' * len(server_ids))
 			dbcur.execute(
-				"DELETE FROM bookmarks WHERE resume_id GLOB '[0-9]*' AND resume_id NOT IN (%s)" % placeholders,
+				"DELETE FROM bookmarks WHERE resume_id!='' AND resume_id NOT GLOB '*[^0-9]*' AND resume_id NOT IN (%s)" % placeholders,
 				list(server_ids)
 			)
 		dbcur.connection.commit()

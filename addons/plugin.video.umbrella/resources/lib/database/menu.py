@@ -768,7 +768,9 @@ def reorder_enabled_items(menu_name, new_item_id_order):
 		(menu_name,)
 	)
 	enabled_rows = cur.fetchall()
-	old_sort_orders = [r['sort_order'] for r in enabled_rows]
+	old_sort_orders = [] # must be strictly increasing, the default menus contain ties
+	for r in enabled_rows:
+		old_sort_orders.append(max(r['sort_order'], old_sort_orders[-1] + 1) if old_sort_orders else r['sort_order'])
 	new_order_map = {item_id: old_sort_orders[i] for i, item_id in enumerate(new_item_id_order)}
 	for row in enabled_rows:
 		dbcon.execute('UPDATE menu_items SET sort_order=? WHERE id=?', (new_order_map[row['item_id']], row['id']))

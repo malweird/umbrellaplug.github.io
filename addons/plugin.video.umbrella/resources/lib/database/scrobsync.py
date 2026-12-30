@@ -512,7 +512,7 @@ def fetch_bookmarks(imdb, tmdb='', tvdb='', season=None, episode=None, ret_all=N
 		else:
 			if not episode:
 				try:
-					match = dbcur.execute('''SELECT * FROM bookmarks WHERE (tmdb=? AND NOT tmdb='')''', (tmdb,)).fetchone()
+					match = dbcur.execute('''SELECT * FROM bookmarks WHERE (tmdb=? AND NOT tmdb='' AND season='' AND episode='')''', (tmdb,)).fetchone() # movie and show ids overlap
 					if ret_type == 'resume_info': progress = (match[1], match[2])
 					else: progress = match[12]
 				except: pass

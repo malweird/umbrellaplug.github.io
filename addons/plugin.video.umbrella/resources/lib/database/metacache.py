@@ -7,7 +7,6 @@ from time import time
 from sqlite3 import dbapi2 as db
 from resources.lib.database.cache import encode_value, decode_value
 from resources.lib.modules.control import existsPath, dataPath, makeFile, metacacheFile
-from resources.lib.modules import trakt, simkl, customtrakt
 from resources.lib.modules.control import setting as getSetting
 
 
@@ -62,54 +61,6 @@ def fetch(items, lang='en', user=''):
 							if update: continue
 						else:
 							if next_episode_to_air+(18*3600) <= t2 and (abs(t2 - t1) / 3600) >= 1: # refresh meta when next_episode_to_air is less than or equal to system date, every 1hr starting at 6pm till it flips
-								if trakt.getTraktIndicatorsInfo():
-									from resources.lib.database.traktsync import cache_existing
-									from resources.lib.modules.trakt import syncTVShows
-								elif simkl.getSimKLIndicatorsInfo():
-									from resources.lib.database.simklsync import cache_existing
-									from resources.lib.modules.simkl import syncTVShows
-								elif getSetting('indicators.alt') == '3':
-									from resources.lib.database.mdbsync import cache_existing
-									from resources.lib.modules.mdblist import syncTVShows
-								elif getSetting('indicators.alt') == '4':
-									from resources.lib.database.customtraktsync import cache_existing
-									from resources.lib.modules.customtrakt import syncTVShows
-								elif getSetting('indicators.alt') == '5':
-									from resources.lib.database.floppysync import cache_existing
-									from resources.lib.modules.floppy import syncTVShows
-								elif getSetting('indicators.alt') == '6':
-									from resources.lib.database.scrobsync import cache_existing
-									from resources.lib.modules.scrob import syncTVShows
-								elif getSetting('indicators.alt') == '7':
-									from resources.lib.database.punchplaysync import cache_existing
-									from resources.lib.modules.punchplay import syncTVShows
-								else:
-									continue
-								imdb = item.get('imdb', '')
-								indicators = cache_existing(syncTVShows) or []
-								watching = [i[0] for i in indicators if i[0] == imdb]
-								if watching:
-									if trakt.getTraktIndicatorsInfo():
-										from resources.lib.modules.trakt import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('background.service.syncInterval') or 15) / 60)
-									elif simkl.getSimKLIndicatorsInfo():
-										from resources.lib.modules.simkl import cachedSeasonIndicators
-										cachedSeasonIndicators(imdb, item.get('tvdb', ''), has_next_episode=True)
-									elif getSetting('indicators.alt') == '3':
-										from resources.lib.modules.mdblist import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('mdblist.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '4':
-										from resources.lib.modules.customtrakt import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('custom.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '5':
-										from resources.lib.modules.floppy import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('floppy.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '6':
-										from resources.lib.modules.scrob import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('scrob.service.syncInterval') or 30) / 60)
-									elif getSetting('indicators.alt') == '7':
-										from resources.lib.modules.punchplay import cachesyncSeasons
-										cachesyncSeasons(imdb, timeout=int(getSetting('punchplay.service.syncInterval') or 30) / 60)
 								continue
 				item = dict((k, v) for k, v in iter(item.items()) if v is not None and v != '')
 				items[i].update(item)
